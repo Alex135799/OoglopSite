@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffCheckpoints, diffModels } from '../domain/diffModels';
-import type { CheckpointRecord, Finding } from '../domain/types';
-import { building, line, model } from './helpers';
-
-const finding = (id: string, overrides: Partial<Finding> = {}): Finding => ({
-  id,
-  severity: 'warning',
-  kind: 'line_deficit',
-  message: id,
-  ...overrides,
-});
+import type { CheckpointRecord } from '../domain/types';
+import { building, model, rates } from './helpers';
 
 const power = (generation: number, consumption: number) => ({
   generation,
@@ -45,27 +37,16 @@ describe('diffModels', () => {
 
   it('matches lines by output signature and reports rate deltas', () => {
     const before = model({
-      lines: [
-        line('line-1', ['A'], {
-          outputItems: ['Plate'],
-          balance: [{ itemId: 'Plate', supply: 60, demand: 30 }],
-        }),
-        line('line-2', ['B'], {
-          outputItems: ['Wire'],
-          balance: [{ itemId: 'Wire', supply: 10, demand: 0 }],
-        }),
+      buildings: [
+        building('A', { physicalGroup: 'plate', outputs: rates({ Plate: 60 }) }),
+        building('B', { physicalGroup: 'wire', outputs: rates({ Wire: 10 }) }),
       ],
     });
     const after = model({
-      lines: [
-        line('line-9', ['A', 'C'], {
-          outputItems: ['Plate'],
-          balance: [{ itemId: 'Plate', supply: 90, demand: 30 }],
-        }),
-        line('line-10', ['D'], {
-          outputItems: ['Rod'],
-          balance: [{ itemId: 'Rod', supply: 5, demand: 0 }],
-        }),
+      buildings: [
+        building('A', { physicalGroup: 'plate', outputs: rates({ Plate: 90 }) }),
+        building('C', { physicalGroup: 'plate', inputs: rates({ Plate: 30 }) }),
+        building('D', { physicalGroup: 'rod', outputs: rates({ Rod: 5 }) }),
       ],
     });
 
@@ -82,14 +63,14 @@ describe('diffModels', () => {
 
   it('matches lines with the same output signature in order', () => {
     const before = model({
-      lines: [
-        line('line-1', ['A'], { name: 'Plate line', outputItems: ['Plate'], balance: [] }),
-        line('line-2', ['B'], { name: 'Plate line', outputItems: ['Plate'], balance: [] }),
+      buildings: [
+        building('A', { physicalGroup: 'one', outputs: rates({ Plate: 10 }) }),
+        building('B', { physicalGroup: 'two', outputs: rates({ Plate: 10 }) }),
       ],
     });
     const after = model({
-      lines: [
-        line('line-3', ['A'], { name: 'Plate line', outputItems: ['Plate'], balance: [] }),
+      buildings: [
+        building('A', { physicalGroup: 'one', outputs: rates({ Plate: 10 }) }),
       ],
     });
     const diff = diffModels(before, after);
@@ -107,29 +88,27 @@ describe('diffModels', () => {
         ratio: 0.5,
         unmodeledTypes: [],
       },
-      findings: [finding('old', { itemId: 'A' }), finding('same', { itemId: 'C' })],
     });
     const after = model({
-      power: power(150, 80),
+      power: power(50, 80),
       coverage: {
         totalBuildings: 5,
         modeledBuildings: 4,
         ratio: 0.8,
         unmodeledTypes: [],
       },
-      findings: [finding('same', { itemId: 'C' }), finding('new', { itemId: 'B' })],
     });
 
     const diff = diffModels(before, after);
     expect(diff.power).toMatchObject({
-      generationDelta: 50,
+      generationDelta: -50,
       consumptionDelta: 20,
-      headroomDelta: 30,
+      headroomDelta: -70,
     });
     expect(diff.coverage.ratioDelta).toBeCloseTo(0.3);
     expect(diff.coverage.modeledDelta).toBe(2);
-    expect(diff.findings.added.map((entry) => entry.id)).toEqual(['new']);
-    expect(diff.findings.resolved.map((entry) => entry.id)).toEqual(['old']);
+    expect(diff.findings.added.map((entry) => entry.id)).toEqual(['power:deficit']);
+    expect(diff.findings.resolved).toEqual([]);
   });
 
   it('uses checkpoint labels and timestamps', () => {
@@ -152,8 +131,7 @@ describe('diffModels', () => {
 
   it('produces empty diffs for identical models', () => {
     const source = model({
-      buildings: [building('A')],
-      lines: [line('line-1', ['A'], { outputItems: ['X'] })],
+      buildings: [building('A', { outputs: rates({ X: 10 }) })],
     });
     const diff = diffModels(source, source);
     expect(diff.buildings).toEqual({ added: [], removed: [], changed: [] });
@@ -163,42 +141,28 @@ describe('diffModels', () => {
 
   it('detects type and recipe changes and sorts multiple entries', () => {
     const before = model({
+      power: power(100, 60),
       buildings: [
-        building('A', { typeId: 'Build_ConstructorMk1_C', recipeId: 'Recipe_A_C' }),
-        building('B', { recipeId: 'Recipe_B_C' }),
-      ],
-      lines: [
-        line('line-1', ['A'], {
-          name: 'Mixed line',
-          outputItems: ['Plate'],
-          balance: [
-            { itemId: 'Plate', supply: 60, demand: 0 },
-            { itemId: 'Rod', supply: 10, demand: 0 },
-          ],
+        building('A', {
+          typeId: 'Build_ConstructorMk1_C',
+          recipeId: 'Recipe_A_C',
+          physicalGroup: 'mixed',
+          outputs: rates({ Plate: 60, Rod: 10 }),
         }),
-      ],
-      findings: [
-        { id: 'x', severity: 'info', kind: 'unmodeled', message: 'x', buildingIds: ['A'] },
+        building('B', { recipeId: 'Recipe_B_C' }),
       ],
     });
     const after = model({
+      power: power(50, 80),
       buildings: [
-        building('A', { typeId: 'Build_AssemblerMk1_C', recipeId: 'Recipe_C_C' }),
+        building('A', {
+          typeId: 'Build_AssemblerMk1_C',
+          recipeId: 'Recipe_C_C',
+          physicalGroup: 'mixed',
+          outputs: rates({ Plate: 90, Rod: 5 }),
+        }),
         building('B', { recipeId: 'Recipe_D_C' }),
         building('C', { recipeId: 'Recipe_E_C' }),
-      ],
-      lines: [
-        line('line-2', ['A', 'C'], {
-          name: 'Mixed line',
-          outputItems: ['Plate'],
-          balance: [
-            { itemId: 'Plate', supply: 90, demand: 0 },
-            { itemId: 'Rod', supply: 5, demand: 0 },
-          ],
-        }),
-      ],
-      findings: [
-        { id: 'y', severity: 'info', kind: 'unmodeled', message: 'y', buildingIds: ['B'] },
       ],
     });
     const diff = diffModels(before, after);
@@ -211,7 +175,7 @@ describe('diffModels', () => {
       { itemId: 'Plate', before: 60, after: 90, delta: 30 },
       { itemId: 'Rod', before: 10, after: 5, delta: -5 },
     ]);
-    expect(diff.findings.added.map((entry) => entry.id)).toEqual(['y']);
-    expect(diff.findings.resolved.map((entry) => entry.id)).toEqual(['x']);
+    expect(diff.findings.added.map((entry) => entry.id)).toEqual(['power:deficit']);
+    expect(diff.findings.resolved).toEqual([]);
   });
 });

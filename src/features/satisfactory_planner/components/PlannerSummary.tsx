@@ -20,13 +20,14 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
   const colors = usePlannerColors();
   const findings = summarizeFindings(analysis.findings);
   const lineStats = analysis.lineStats;
+  const nameplate = model.powerNameplate;
   const generation =
     analysis.power.expectedGeneration > 0
       ? analysis.power.actualGeneration
-      : model.power.generation;
-  const headroom = generation - model.power.consumption;
+      : nameplate.generation;
+  const headroom = generation - nameplate.consumption;
   const headroomRatio =
-    generation > 0 ? headroom / generation : model.power.consumption === 0 ? 1 : 0;
+    generation > 0 ? headroom / generation : nameplate.consumption === 0 ? 1 : 0;
   const powerColor =
     headroom < 0
       ? 'error'
@@ -53,7 +54,7 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
         </Box>
       </Box>
 
-      {model.warnings.map((warning) => (
+      {model.report.warnings.map((warning) => (
         <Alert key={warning} severity="warning" sx={{ mb: 1, py: 1, px: 1.5 }}>
           {warning}
         </Alert>
@@ -100,8 +101,8 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
             </Typography>
             <Typography variant="caption" className="planner-muted">
               {formatNumber(lineStats.activeLines.length)} lines ·{' '}
-              {formatNumber(lineStats.flows)} flows · {formatNumber(model.counts.belts)} belts ·{' '}
-              {formatNumber(model.counts.pipes)} pipes
+              {formatNumber(lineStats.flows)} flows · {formatNumber(model.report.counts.belts)} belts ·{' '}
+              {formatNumber(model.report.counts.pipes)} pipes
             </Typography>
           </CardContent>
         </Card>
@@ -110,7 +111,7 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
           <CardContent>
             <Typography variant="overline" color="text.secondary">Power</Typography>
             <Typography variant="h4" className="planner-stat-value">
-              {formatMW(model.power.consumption)}
+              {formatMW(nameplate.consumption)}
             </Typography>
             <Typography variant="caption" className="planner-muted">
               demand · {formatMW(generation)} actual generation
@@ -154,21 +155,21 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
         }}
       >
         <Typography variant="body2" sx={{ mb: 1 }}>
-          <strong>{formatNumber(model.counts.entities)}</strong> save objects ·{' '}
-          <strong>{formatNumber(model.counts.buildables)}</strong> player-built structures ·{' '}
-          <strong>{formatNumber(model.counts.productionBuildings)}</strong> production candidates
+          <strong>{formatNumber(model.report.counts.entities)}</strong> save objects ·{' '}
+          <strong>{formatNumber(model.report.counts.buildables)}</strong> player-built structures ·{' '}
+          <strong>{formatNumber(model.report.counts.productionBuildings)}</strong> production candidates
         </Typography>
         <Typography variant="body2" className="planner-muted" sx={{ mb: 1 }}>
           Belt and pipe capacity is not resolved in this version, so physical capacity findings are
           omitted rather than guessed. Known machines or extractors with missing save data are
           reported in Findings; only unsupported or modded building types are listed here.
         </Typography>
-        {model.coverage.unmodeledTypes.length > 0 && (
+        {model.report.coverage.unmodeledTypes.length > 0 && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
             <Typography component="span" variant="caption" className="planner-muted">
               Unsupported types:
             </Typography>
-            {model.coverage.unmodeledTypes.slice(0, 6).map((entry) => (
+            {model.report.coverage.unmodeledTypes.slice(0, 6).map((entry) => (
               <Chip
                 key={entry.typeId}
                 size="small"
@@ -177,9 +178,9 @@ export const PlannerSummary = ({ model, analysis }: PlannerSummaryProps) => {
                 label={`${entry.typeId.replace(/_C$/, '')} × ${entry.count}`}
               />
             ))}
-            {model.coverage.unmodeledTypes.length > 6 && (
+            {model.report.coverage.unmodeledTypes.length > 6 && (
               <Typography component="span" variant="caption" className="planner-muted">
-                +{model.coverage.unmodeledTypes.length - 6} more
+                +{model.report.coverage.unmodeledTypes.length - 6} more
               </Typography>
             )}
           </Box>

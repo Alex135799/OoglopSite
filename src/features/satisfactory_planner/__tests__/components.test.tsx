@@ -264,31 +264,62 @@ describe('BuildingDetails', () => {
 describe('DiffView', () => {
   it('renders changes, deltas and findings', () => {
     const before = model({
-      buildings: [building('A', { displayName: 'Constructor' }), building('B')],
-      lines: [
-        line('line-1', ['A'], {
-          name: 'Plate line',
-          outputItems: ['Desc_IronPlate_C'],
-          balance: [{ itemId: 'Desc_IronPlate_C', supply: 60, demand: 30 }],
+      buildings: [
+        building('A', {
+          displayName: 'Constructor',
+          physicalGroup: 'plate',
+          outputs: rates({ Desc_IronPlate_C: 60 }),
         }),
+        building('B', { physicalGroup: 'other' }),
       ],
-      findings: [finding({ id: 'old', message: 'Old problem', itemId: 'Desc_IronPlate_C' })],
     });
     const after = model({
       buildings: [
-        building('A', { displayName: 'Constructor', clock: 2 }),
-        building('C', { displayName: 'Assembler' }),
-      ],
-      lines: [
-        line('line-2', ['A', 'C'], {
-          name: 'Plate line',
-          outputItems: ['Desc_IronPlate_C'],
-          balance: [{ itemId: 'Desc_IronPlate_C', supply: 90, demand: 30 }],
+        building('A', {
+          displayName: 'Constructor',
+          clock: 2,
+          physicalGroup: 'plate',
+          outputs: rates({ Desc_IronPlate_C: 90 }),
+        }),
+        building('C', {
+          displayName: 'Assembler',
+          physicalGroup: 'plate',
+          inputs: rates({ Desc_IronPlate_C: 30 }),
         }),
       ],
-      findings: [finding({ id: 'new', message: 'New problem', itemId: 'Desc_IronRod_C' })],
     });
     const diff = diffModels(before, after);
+    diff.findings = {
+      added: [finding({ id: 'new', message: 'New problem', itemId: 'Desc_IronRod_C' })],
+      resolved: [finding({ id: 'old', message: 'Old problem', itemId: 'Desc_IronPlate_C' })],
+    };
+    const beforeLine = {
+      key: 'Plate#1',
+      name: 'Plate line',
+      outputItems: ['Desc_IronPlate_C'],
+      buildingCount: 1,
+      balance: [{ itemId: 'Desc_IronPlate_C', supply: 60, demand: 30 }],
+    };
+    const afterLine = {
+      ...beforeLine,
+      buildingCount: 2,
+      balance: [{ itemId: 'Desc_IronPlate_C', supply: 90, demand: 30 }],
+    };
+    diff.lines = {
+      added: [],
+      removed: [],
+      changed: [
+        {
+          key: 'Plate#1',
+          name: 'Plate line',
+          before: beforeLine,
+          after: afterLine,
+          rateDeltas: [
+            { itemId: 'Desc_IronPlate_C', before: 60, after: 90, delta: 30 },
+          ],
+        },
+      ],
+    };
     render(<DiffView diff={diff} />);
 
     expect(screen.getByRole('heading', { name: /test.sav → test.sav/ })).toBeInTheDocument();
@@ -321,12 +352,6 @@ describe('DiffView', () => {
         consumers: 1,
         unmodeledGenerators: 0,
       },
-      lines: [
-        line('line-1', ['A'], {
-          name: 'Wire line',
-          outputItems: ['Desc_Wire_C'],
-        }),
-      ],
     });
     const after = model({
       power: {
@@ -338,14 +363,30 @@ describe('DiffView', () => {
         consumers: 1,
         unmodeledGenerators: 0,
       },
-      lines: [
-        line('line-2', ['B'], {
+    });
+    const diff = diffModels(before, after);
+    diff.lines = {
+      added: [
+        {
+          key: 'Rod#1',
           name: 'Rod line',
           outputItems: ['Desc_IronRod_C'],
-        }),
+          buildingCount: 1,
+          balance: [],
+        },
       ],
-    });
-    render(<DiffView diff={diffModels(before, after)} />);
+      removed: [
+        {
+          key: 'Wire#1',
+          name: 'Wire line',
+          outputItems: ['Desc_Wire_C'],
+          buildingCount: 1,
+          balance: [],
+        },
+      ],
+      changed: [],
+    };
+    render(<DiffView diff={diff} />);
     expect(screen.getByText('Wire line')).toBeInTheDocument();
     expect(screen.getByText('Rod line')).toBeInTheDocument();
     expect(screen.getByText(/Headroom fell by 50 MW/)).toBeInTheDocument();

@@ -24,7 +24,7 @@ import {
   type CheckpointRepository,
   type StorageUsage,
 } from '../storage/db';
-import { formatNumber, shortDate } from '../format';
+import { formatNumber, formatPercent, shortDate } from '../format';
 import { usePlannerColors } from '../theme';
 import { DiffView } from './DiffView';
 
@@ -309,7 +309,7 @@ export const CheckpointList = ({
                     <Typography component="span" sx={{ fontWeight: 600 }}>{checkpoint.label}</Typography>
                     <Typography variant="caption" className="planner-muted" component="div">
                       {formatNumber(checkpoint.model.buildings.length)} buildings ·{' '}
-                      {formatNumber(checkpoint.model.findings.length)} findings
+                      {formatPercent(checkpoint.model.report.coverage.ratio)} modeled
                     </Typography>
                   </TableCell>
                   <TableCell>{shortDate(checkpoint.createdAt)}</TableCell>

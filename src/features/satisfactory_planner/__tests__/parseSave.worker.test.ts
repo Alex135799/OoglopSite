@@ -30,7 +30,7 @@ describe('parse worker handler', () => {
     expect(result).toBeDefined();
     if (result?.type !== 'result') throw new Error('missing result');
     expect(result.model.buildings).toHaveLength(1);
-    expect(result.model.lines).toHaveLength(1);
+    expect(result.model.lines).toHaveLength(0);
     expect(messages.some((message) => message.type === 'progress')).toBe(true);
   });
 

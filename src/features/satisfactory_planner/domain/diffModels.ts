@@ -7,17 +7,15 @@ import type {
   LineSummary,
   ModelDiff,
   NormalizedSave,
-  SupplyLineModel,
+  ProductionLine,
 } from './types';
 import { round } from './rateMath';
 import { analyzeModel } from './analyzeModel';
 
-const outputSignature = (line: SupplyLineModel): string =>
-  line.summary.outputs.length > 0
-    ? line.summary.outputs.map((entry) => entry.itemId).sort().join('|')
-    : '∅';
+const outputSignature = (line: ProductionLine): string =>
+  line.outputItems.length > 0 ? [...line.outputItems].sort().join('|') : '∅';
 
-const sortLines = (lines: SupplyLineModel[]): SupplyLineModel[] =>
+const sortLines = (lines: ProductionLine[]): ProductionLine[] =>
   [...lines].sort(
     (a, b) =>
       outputSignature(a).localeCompare(outputSignature(b)) ||
@@ -25,27 +23,27 @@ const sortLines = (lines: SupplyLineModel[]): SupplyLineModel[] =>
       a.buildingIds.join(',').localeCompare(b.buildingIds.join(',')),
   );
 
-const summarizeLine = (line: SupplyLineModel, key: string): LineSummary => ({
+const summarizeLine = (line: ProductionLine, key: string): LineSummary => ({
   key,
   name: line.name,
-  outputItems: line.summary.outputs.map((entry) => entry.itemId),
+  outputItems: line.outputItems,
   buildingCount: line.buildingIds.length,
-  balance: line.summary.outputs.map((entry) => ({
+  balance: line.balance.map((entry) => ({
     itemId: entry.itemId,
-    supply: entry.actualRate,
-    demand: entry.expectedRate,
+    supply: entry.supply,
+    demand: entry.demand,
   })),
 });
 
 interface MatchedLine {
   key: string;
-  before?: SupplyLineModel;
-  after?: SupplyLineModel;
+  before?: ProductionLine;
+  after?: ProductionLine;
 }
 
-const matchLines = (before: SupplyLineModel[], after: SupplyLineModel[]): MatchedLine[] => {
-  const beforeGroups = new Map<string, SupplyLineModel[]>();
-  const afterGroups = new Map<string, SupplyLineModel[]>();
+const matchLines = (before: ProductionLine[], after: ProductionLine[]): MatchedLine[] => {
+  const beforeGroups = new Map<string, ProductionLine[]>();
+  const afterGroups = new Map<string, ProductionLine[]>();
   for (const line of sortLines(before)) {
     const signature = outputSignature(line);
     const list = beforeGroups.get(signature) ?? [];
@@ -76,10 +74,10 @@ const matchLines = (before: SupplyLineModel[], after: SupplyLineModel[]): Matche
   return matches;
 };
 
-const balanceMap = (line: SupplyLineModel): Map<string, number> =>
-  new Map(line.summary.outputs.map((entry) => [entry.itemId, entry.actualRate]));
+const balanceMap = (line: ProductionLine): Map<string, number> =>
+  new Map(line.balance.map((entry) => [entry.itemId, entry.supply]));
 
-const lineChanges = (before: SupplyLineModel[], after: SupplyLineModel[]) => {
+const lineChanges = (before: ProductionLine[], after: ProductionLine[]) => {
   const added: LineSummary[] = [];
   const removed: LineSummary[] = [];
   const changed: LineChange[] = [];
@@ -180,6 +178,20 @@ export interface DiffMeta {
   afterCreatedAt?: string;
 }
 
+const toPowerSummary = (nameplate: NormalizedSave['powerNameplate']) => {
+  const headroom = nameplate.generation - nameplate.consumption;
+  return {
+    ...nameplate,
+    headroom,
+    headroomRatio:
+      nameplate.generation > 0
+        ? headroom / nameplate.generation
+        : nameplate.consumption === 0
+          ? 1
+          : 0,
+  };
+};
+
 export const diffModels = (
   before: NormalizedSave,
   after: NormalizedSave,
@@ -197,19 +209,31 @@ export const diffModels = (
       createdAt: meta.afterCreatedAt ?? after.importedAt,
     },
     buildings: findBuildingChanges(before.buildings, after.buildings),
-    lines: lineChanges(beforeAnalysis.supplyLines, afterAnalysis.supplyLines),
+    lines: lineChanges(beforeAnalysis.lines, afterAnalysis.lines),
     power: {
-      before: before.power,
-      after: after.power,
-      generationDelta: round(after.power.generation - before.power.generation),
-      consumptionDelta: round(after.power.consumption - before.power.consumption),
-      headroomDelta: round(after.power.headroom - before.power.headroom),
+      before: toPowerSummary(before.powerNameplate),
+      after: toPowerSummary(after.powerNameplate),
+      generationDelta: round(
+        after.powerNameplate.generation - before.powerNameplate.generation,
+      ),
+      consumptionDelta: round(
+        after.powerNameplate.consumption - before.powerNameplate.consumption,
+      ),
+      headroomDelta: round(
+        toPowerSummary(after.powerNameplate).headroom -
+          toPowerSummary(before.powerNameplate).headroom,
+      ),
     },
     coverage: {
-      before: before.coverage,
-      after: after.coverage,
-      ratioDelta: round(after.coverage.ratio - before.coverage.ratio, 4),
-      modeledDelta: after.coverage.modeledBuildings - before.coverage.modeledBuildings,
+      before: before.report.coverage,
+      after: after.report.coverage,
+      ratioDelta: round(
+        after.report.coverage.ratio - before.report.coverage.ratio,
+        4,
+      ),
+      modeledDelta:
+        after.report.coverage.modeledBuildings -
+        before.report.coverage.modeledBuildings,
     },
     findings: diffFindings(beforeAnalysis.findings, afterAnalysis.findings),
   };

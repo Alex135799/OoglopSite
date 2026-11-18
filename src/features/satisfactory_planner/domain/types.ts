@@ -23,10 +23,18 @@ export interface Vec3 {
   z: number;
 }
 
-export interface Building {
-  id: string;
-  typeId: string;
-  displayName: string;
+export interface PhysicalState {
+  location?: Vec3;
+  physicalGroup?: string;
+  connected?: boolean;
+}
+
+export interface ModelingState {
+  modeled: boolean;
+  knownType?: boolean;
+}
+
+export interface RecipeState {
   recipeId?: string;
   recipeName?: string;
   clock: number;
@@ -36,6 +44,9 @@ export interface Building {
   outputs: ItemRate[];
   recipeInputs?: RecipeAmount[];
   recipeOutputs?: RecipeAmount[];
+}
+
+export interface FuelState {
   selectedFuel?: string;
   fuelBuffer?: {
     itemId: string;
@@ -43,15 +54,94 @@ export interface Building {
     runtimeMinutes: number;
   };
   fuelUnknown?: boolean;
-  powerConsumption: number;
-  powerGeneration: number;
-  modeled: boolean;
-  knownType?: boolean;
-  connected?: boolean;
-  physicalGroup?: string;
-  location?: Vec3;
-  notes?: string[];
 }
+
+export interface PowerState {
+  consumption: number;
+  generation: number;
+}
+
+interface BuildingBase {
+  id: string;
+  typeId: string;
+  displayName: string;
+  physical: PhysicalState;
+  modeling: ModelingState;
+  power: PowerState;
+  notes?: string[];
+
+  /** @deprecated Use recipe.recipeId */
+  recipeId?: string;
+  /** @deprecated Use recipe.recipeName */
+  recipeName?: string;
+  /** @deprecated Use recipe.clock */
+  clock: number;
+  /** @deprecated Use recipe.boost */
+  boost: number;
+  /** @deprecated Use recipe.shards */
+  shards: number;
+  /** @deprecated Use recipe.inputs */
+  inputs: ItemRate[];
+  /** @deprecated Use recipe.outputs */
+  outputs: ItemRate[];
+  /** @deprecated Use recipe.recipeInputs */
+  recipeInputs?: RecipeAmount[];
+  /** @deprecated Use recipe.recipeOutputs */
+  recipeOutputs?: RecipeAmount[];
+  /** @deprecated Use fuel.selectedFuel */
+  selectedFuel?: string;
+  /** @deprecated Use fuel.fuelBuffer */
+  fuelBuffer?: {
+    itemId: string;
+    amount: number;
+    runtimeMinutes: number;
+  };
+  /** @deprecated Use fuel.fuelUnknown */
+  fuelUnknown?: boolean;
+  /** @deprecated Use power.consumption */
+  powerConsumption: number;
+  /** @deprecated Use power.generation */
+  powerGeneration: number;
+  /** @deprecated Use modeling.modeled */
+  modeled: boolean;
+  /** @deprecated Use modeling.knownType */
+  knownType?: boolean;
+  /** @deprecated Use physical.connected */
+  connected?: boolean;
+  /** @deprecated Use physical.physicalGroup */
+  physicalGroup?: string;
+  /** @deprecated Use physical.location */
+  location?: Vec3;
+}
+
+export interface MachineBuilding extends BuildingBase {
+  kind: 'machine';
+  recipe: RecipeState;
+}
+
+export interface GeneratorBuilding extends BuildingBase {
+  kind: 'generator';
+  recipe: RecipeState;
+  fuel: FuelState;
+}
+
+export interface ExtractorBuilding extends BuildingBase {
+  kind: 'extractor';
+  clock: number;
+  boost: number;
+  shards: number;
+  outputs: ItemRate[];
+}
+
+export interface UnmodeledBuilding extends BuildingBase {
+  kind: 'unmodeled';
+}
+
+export type Building =
+  | MachineBuilding
+  | GeneratorBuilding
+  | ExtractorBuilding
+  | UnmodeledBuilding;
 
 export interface LineFlow {
   from: string;
@@ -140,6 +230,33 @@ export interface SplitterNode {
   storedAmount?: number;
 }
 
+export interface ControlNodeSpec {
+  id: string;
+  typeId: string;
+  kind: 'splitter' | 'merger' | 'storage' | 'junction' | 'tank';
+  itemId?: string;
+  contents?: StorageStack[];
+  storedAmount?: number;
+}
+
+export interface TransportEdge {
+  id: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  medium: 'belt' | 'pipe' | 'direct';
+  typeId?: string;
+  itemId?: string;
+  capacity?: number;
+  unknown?: boolean;
+  segmentCount: number;
+  segmentIds: string[];
+}
+
+export interface TransportNetwork {
+  controls: ControlNodeSpec[];
+  edges: TransportEdge[];
+}
+
 export interface Coverage {
   totalBuildings: number;
   modeledBuildings: number;
@@ -155,7 +272,7 @@ export interface SaveCounts {
   pipes: number;
 }
 
-export interface NormalizedSave {
+export interface SaveModel {
   schemaVersion: number;
   gameDataVersion: string;
   saveGameVersion: string;
@@ -166,12 +283,39 @@ export interface NormalizedSave {
     size: number;
   };
   buildings: Building[];
-  transportNodes?: SplitterNode[];
-  transportRuns?: TransportRun[];
-  splitters?: SplitterNode[];
+  transport: TransportNetwork;
+  powerNameplate: PowerNameplate;
+  report: ImportReport;
+
+  /** @deprecated Use transport.controls */
+  transportNodes: SplitterNode[];
+  /** @deprecated Use transport.edges */
+  transportRuns: TransportRun[];
+  /** @deprecated Derived by analyzeModel */
   lines: ProductionLine[];
+  /** @deprecated Use powerNameplate */
   power: PowerSummary;
+  /** @deprecated Derived by analyzeModel */
   findings: Finding[];
+  /** @deprecated Use report.coverage */
+  coverage: Coverage;
+  /** @deprecated Use report.counts */
+  counts: SaveCounts;
+  /** @deprecated Use report.warnings */
+  warnings: string[];
+}
+
+export type NormalizedSave = SaveModel;
+
+export interface PowerNameplate {
+  generation: number;
+  consumption: number;
+  generators: number;
+  consumers: number;
+  unmodeledGenerators: number;
+}
+
+export interface ImportReport {
   coverage: Coverage;
   counts: SaveCounts;
   warnings: string[];
@@ -385,7 +529,7 @@ export interface CheckpointMeta {
 }
 
 export interface CheckpointRecord extends CheckpointMeta {
-  model: NormalizedSave;
+  model: SaveModel;
 }
 
 export interface StoredSaveMeta {

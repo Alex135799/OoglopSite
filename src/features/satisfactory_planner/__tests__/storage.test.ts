@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteDB } from 'idb';
+import { deleteDB, openDB } from 'idb';
 import { createCheckpointRepository } from '../storage/db';
 import { building, model } from './helpers';
 import type { CheckpointRepository } from '../storage/db';
@@ -105,6 +105,48 @@ describe('checkpoint repository', () => {
       'does not contain a planner model',
     );
     await expect(repo.exportCheckpoint('missing')).rejects.toThrow('Checkpoint not found');
+  });
+
+  it('migrates legacy v1 sessions and checkpoints instead of discarding them', async () => {
+    const name = `ooglop-test-${counter += 1}`;
+    const current = testModel();
+    const {
+      transport: _transport,
+      powerNameplate: _powerNameplate,
+      report: _report,
+      ...legacyRest
+    } = current;
+    const legacy = { ...legacyRest, schemaVersion: 1 };
+    const database = await openDB(name, 2, {
+      upgrade(db) {
+        const checkpoints = db.createObjectStore('checkpoints', { keyPath: 'id' });
+        checkpoints.createIndex('by-created', 'createdAt');
+        checkpoints.createIndex('by-save', 'saveHash');
+        db.createObjectStore('saves', { keyPath: 'hash' });
+        db.createObjectStore('sessions', { keyPath: 'id' });
+      },
+    });
+    await database.put('checkpoints', {
+      id: 'legacy',
+      label: 'Legacy',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      saveHash: legacy.source.sha256,
+      model: legacy,
+    });
+    database.close();
+
+    const repo = createCheckpointRepository(name);
+    repos.push({ repo, name });
+    const checkpoints = await repo.listCheckpoints();
+    expect(checkpoints).toHaveLength(1);
+    expect(checkpoints[0].model.schemaVersion).toBe(2);
+    expect(checkpoints[0].model.transport.controls).toEqual([]);
+    expect(checkpoints[0].model.powerNameplate).toMatchObject({ generation: 0 });
+    expect(checkpoints[0].model.report.coverage.ratio).toBe(1);
+
+    const imported = await repo.importCheckpoint(JSON.stringify(legacy));
+    expect(imported.model.schemaVersion).toBe(2);
+    expect(imported.model.buildings[0].id).toBe('A');
   });
 
   it('reports storage usage and warns at more than twenty checkpoints', async () => {

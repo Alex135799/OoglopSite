@@ -606,6 +606,29 @@ export interface ControlSideRequest {
   otherCenter: { x: number; y: number };
 }
 
+export interface ControlSideCost {
+  cost: number;
+  bends: number;
+  weightedBends: number;
+  crossings: number;
+  length: number;
+  overlapLength?: number;
+}
+
+export interface ControlSideRoute {
+  centerX?: number;
+  centerY?: number;
+  laneIndex?: number;
+}
+
+export type ControlSideRoutes = ReadonlyMap<string, ControlSideRoute>;
+
+export type ControlSideScorer = (
+  sides: Map<string, ControlSide>,
+  focusEdges?: GraphEdge[],
+  routes?: ControlSideRoutes,
+) => ControlSideCost;
+
 const CONTROL_SIDES: ControlSide[] = ['right', 'left', 'bottom', 'top'];
 const SIDE_VECTORS: Record<ControlSide, { x: number; y: number }> = {
   right: { x: 1, y: 0 },
@@ -711,7 +734,7 @@ const controlSidePermutations = (count: number): ControlSide[][] => {
 const orientation = (a: Point, b: Point, c: Point): number =>
   (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
-const segmentsCross = (a: Point, b: Point, c: Point, d: Point): boolean => {
+export const segmentsCross = (a: Point, b: Point, c: Point, d: Point): boolean => {
   const o1 = orientation(a, b, c);
   const o2 = orientation(a, b, d);
   const o3 = orientation(c, d, a);
@@ -722,13 +745,29 @@ const segmentsCross = (a: Point, b: Point, c: Point, d: Point): boolean => {
   );
 };
 
+export interface ControlSideOptimizationOptions {
+  score: ControlSideScorer;
+  route: (sides: Map<string, ControlSide>) => ControlSideRoutes;
+  maxPasses?: number;
+  exact?: boolean;
+  controlIds?: Set<string>;
+}
+
+const isOppositeSide = (a: ControlSide, b: ControlSide): boolean =>
+  (a === 'left' && b === 'right') ||
+  (a === 'right' && b === 'left') ||
+  (a === 'top' && b === 'bottom') ||
+  (a === 'bottom' && b === 'top');
+
 export const optimizeControlSides = (
   line: SupplyLineModel,
   edges: GraphEdge[],
   positions: Map<string, { x: number; y: number }>,
   heights: Map<string, number>,
   initialSides: Map<string, ControlSide>,
+  options: ControlSideOptimizationOptions,
 ): Map<string, ControlSide> => {
+  const { score, route, maxPasses = 4, exact = false, controlIds } = options;
   const sides = new Map(initialSides);
   const controls = Object.values(line.nodes)
     .filter((node) => node.type === 'control')
@@ -745,91 +784,14 @@ export const optimizeControlSides = (
     return { x: position.x + width / 2, y: position.y + height / 2 };
   };
 
-  const anchorOf = (
-    edge: GraphEdge,
-    nodeId: string,
-    role: 'from' | 'to',
-    assigned: Map<string, ControlSide>,
-  ): Point | undefined => {
-    const node = line.nodes[nodeId];
-    const position = positions.get(nodeId);
-    if (!node || !position) return undefined;
-    const height =
-      heights.get(nodeId) ?? (node.type === 'control' ? CONTROL_SIZE : NODE_HEIGHT);
-    if (node.type === 'control') {
-      const center = centerOf(nodeId);
-      if (!center) return undefined;
-      const side = assigned.get(controlSideKey(edge.id, nodeId)) ?? (role === 'from' ? 'right' : 'left');
-      return sideAnchor(center, side);
-    }
-    if (role === 'from') {
-      const ports =
-        node.type === 'source' || node.type === 'transformer' ? node.outputs : undefined;
-      return {
-        x: position.x + NODE_WIDTH,
-        y: position.y + height * portFraction(ports, edge.itemId),
-      };
-    }
-    const ports = node.type === 'transformer' ? node.inputs : undefined;
-    return {
-      x: position.x,
-      y: position.y + height * portFraction(ports, edge.itemId),
-    };
-  };
-
-  const segmentOf = (
-    edge: GraphEdge,
-    assigned: Map<string, ControlSide>,
-  ): { a: Point; b: Point } | undefined => {
-    const from = anchorOf(edge, edge.from, 'from', assigned);
-    const to = anchorOf(edge, edge.to, 'to', assigned);
-    return from && to ? { a: from, b: to } : undefined;
-  };
-
-  const countCrossings = (
-    incident: GraphEdge[],
-    fixed: Array<{ a: Point; b: Point }>,
-    assigned: Map<string, ControlSide>,
-  ): number => {
-    const incidentSegments = incident
-      .map((edge) => segmentOf(edge, assigned))
-      .filter((segment): segment is { a: Point; b: Point } => segment !== undefined);
-    let crossings = 0;
-    for (const segment of incidentSegments) {
-      for (const other of fixed) {
-        if (segmentsCross(segment.a, segment.b, other.a, other.b)) crossings += 1;
-      }
-    }
-    for (let i = 0; i < incidentSegments.length; i += 1) {
-      for (let j = i + 1; j < incidentSegments.length; j += 1) {
-        if (
-          segmentsCross(
-            incidentSegments[i].a,
-            incidentSegments[i].b,
-            incidentSegments[j].a,
-            incidentSegments[j].b,
-          )
-        ) {
-          crossings += 1;
-        }
-      }
-    }
-    return crossings;
-  };
-
-  for (let pass = 0; pass < 3; pass += 1) {
+  for (let pass = 0; pass < maxPasses; pass += 1) {
     let changed = false;
     for (const controlId of controls) {
+      if (controlIds && !controlIds.has(controlId)) continue;
       const incident = edges.filter(
         (edge) => edge.from === controlId || edge.to === controlId,
       );
       if (incident.length < 2 || incident.length > CONTROL_SIDES.length) continue;
-      const fixedEdges = edges.filter(
-        (edge) => edge.from !== controlId && edge.to !== controlId,
-      );
-      const fixedSegments = fixedEdges
-        .map((edge) => segmentOf(edge, sides))
-        .filter((segment): segment is { a: Point; b: Point } => segment !== undefined);
       const controlCenter = centerOf(controlId);
       if (!controlCenter) continue;
       const endpoints = incident.map((edge) => {
@@ -837,6 +799,7 @@ export const optimizeControlSides = (
         const otherCenter = centerOf(otherId);
         return {
           edge,
+          otherId,
           key: controlSideKey(edge.id, controlId),
           request: otherCenter
             ? { key: controlSideKey(edge.id, controlId), controlId, controlCenter, otherCenter }
@@ -845,48 +808,91 @@ export const optimizeControlSides = (
       });
       if (endpoints.some((entry) => !sides.has(entry.key) || !entry.request)) continue;
 
-      const preference = (permutation?: ControlSide[]) =>
-        endpoints.reduce((sum, entry, index) => {
-          const side =
-            permutation?.[index] ?? sides.get(entry.key) ?? 'right';
-          return sum + sidePenalty(entry.request!, side);
-        }, 0);
-
-      let bestCrossings = countCrossings(incident, fixedSegments, sides);
-      let bestPreference = preference();
-      let best: ControlSide[] | undefined;
-      const allPermutations = controlSidePermutations(endpoints.length);
-      const horizontalTarget = (entry: (typeof endpoints)[number]) => {
-        const otherId = entry.edge.from === controlId ? entry.edge.to : entry.edge.from;
-        const other = line.nodes[otherId];
-        if (other?.type !== 'source' && other?.type !== 'transformer') return false;
-        const request = entry.request!;
-        const dx = request.otherCenter.x - request.controlCenter.x;
-        const dy = request.otherCenter.y - request.controlCenter.y;
-        return Math.abs(dx) >= Math.abs(dy);
-      };
-      const naturalPermutations = allPermutations.filter((permutation) =>
-        endpoints.every(
-          (entry, index) =>
-            !horizontalTarget(entry) ||
-            permutation[index] === 'left' ||
-            permutation[index] === 'right',
-        ),
+      const incomingContinuations = endpoints.filter(
+        (entry) =>
+          entry.edge.to === controlId && line.nodes[entry.otherId]?.type === 'control',
       );
-      const candidates = naturalPermutations.length > 0
-        ? naturalPermutations
+      const outgoingContinuations = endpoints.filter(
+        (entry) =>
+          entry.edge.from === controlId && line.nodes[entry.otherId]?.type === 'control',
+      );
+      let oppositeIndexes: [number, number] | undefined;
+      if (
+        incomingContinuations.length === 1 &&
+        outgoingContinuations.length === 1
+      ) {
+        const incoming = incomingContinuations[0];
+        const outgoing = outgoingContinuations[0];
+        const incomingRequest = incoming.request!;
+        const outgoingRequest = outgoing.request!;
+        const inDx = incomingRequest.otherCenter.x - incomingRequest.controlCenter.x;
+        const inDy = incomingRequest.otherCenter.y - incomingRequest.controlCenter.y;
+        const outDx = outgoingRequest.otherCenter.x - outgoingRequest.controlCenter.x;
+        const outDy = outgoingRequest.otherCenter.y - outgoingRequest.controlCenter.y;
+        const inLength = Math.hypot(inDx, inDy);
+        const outLength = Math.hypot(outDx, outDy);
+        if (inLength > 0.001 && outLength > 0.001) {
+          const dot = (inDx * outDx + inDy * outDy) / (inLength * outLength);
+          if (dot < -0.5) {
+            oppositeIndexes = [
+              endpoints.indexOf(incoming),
+              endpoints.indexOf(outgoing),
+            ];
+          }
+        }
+      }
+
+      const forbiddenSides = endpoints.flatMap((entry, index) => {
+        if (line.nodes[entry.otherId]?.type !== 'control') return [];
+        const otherSide = sides.get(controlSideKey(entry.edge.id, entry.otherId));
+        return otherSide ? [{ index, side: otherSide }] : [];
+      });
+      const allPermutations = controlSidePermutations(endpoints.length);
+      const constrained = oppositeIndexes
+        ? allPermutations.filter((permutation) =>
+            isOppositeSide(
+              permutation[oppositeIndexes![0]],
+              permutation[oppositeIndexes![1]],
+            ),
+          )
         : allPermutations;
+      const continuationSafe = (permutation: ControlSide[]) =>
+        forbiddenSides.every(
+          (forbidden) => permutation[forbidden.index] !== forbidden.side,
+        );
+      const noSameSide = constrained.filter(continuationSafe);
+      const candidates =
+        noSameSide.length > 0
+          ? noSameSide
+          : constrained.length > 0
+            ? constrained
+            : allPermutations;
+      const routes = exact ? undefined : route(sides);
+
+      const currentIncoming = oppositeIndexes
+        ? sides.get(endpoints[oppositeIndexes[0]].key)
+        : undefined;
+      const currentOutgoing = oppositeIndexes
+        ? sides.get(endpoints[oppositeIndexes[1]].key)
+        : undefined;
+      const currentAllowed =
+        (!oppositeIndexes ||
+          (currentIncoming !== undefined &&
+            currentOutgoing !== undefined &&
+            isOppositeSide(currentIncoming, currentOutgoing))) &&
+        forbiddenSides.every(
+          (forbidden) => sides.get(endpoints[forbidden.index].key) !== forbidden.side,
+        );
+      let bestCost = currentAllowed ? score(sides, incident, routes).cost : Infinity;
+      let best: ControlSide[] | undefined;
       for (const permutation of candidates) {
         const candidate = new Map(sides);
-        endpoints.forEach((entry, index) => candidate.set(entry.key, permutation[index]));
-        const crossings = countCrossings(incident, fixedSegments, candidate);
-        const candidatePreference = preference(permutation);
-        if (
-          crossings < bestCrossings ||
-          (crossings === bestCrossings && candidatePreference < bestPreference - 1e-9)
-        ) {
-          bestCrossings = crossings;
-          bestPreference = candidatePreference;
+        endpoints.forEach((entry, index) => {
+          candidate.set(entry.key, permutation[index]);
+        });
+        const candidateCost = score(candidate, incident, routes).cost;
+        if (candidateCost < bestCost - 1e-9) {
+          bestCost = candidateCost;
           best = permutation;
         }
       }

@@ -4,9 +4,10 @@ import type {
   NormalizedSave,
   StoredSaveMeta,
 } from '../domain/types';
+import { migrateSaveModel } from './migrateModel';
 
 export const PLANNER_DB_NAME = 'ooglop-planner';
-const PLANNER_DB_VERSION = 2;
+const PLANNER_DB_VERSION = 3;
 
 interface StoredSave extends StoredSaveMeta {
   blob: Blob;
@@ -80,20 +81,6 @@ const defaultLabel = (): string =>
     timeStyle: 'short',
   })}`;
 
-const isNormalizedSave = (value: unknown): value is NormalizedSave => {
-  if (typeof value !== 'object' || value === null) return false;
-  const model = value as Partial<NormalizedSave>;
-  return (
-    model.schemaVersion === 1 &&
-    Array.isArray(model.buildings) &&
-    Array.isArray(model.lines) &&
-    Array.isArray(model.findings) &&
-    typeof model.source?.sha256 === 'string' &&
-    typeof model.power?.generation === 'number' &&
-    typeof model.coverage?.ratio === 'number'
-  );
-};
-
 export const createCheckpointRepository = (
   dbName = PLANNER_DB_NAME,
 ): CheckpointRepository => {
@@ -134,7 +121,7 @@ export const createCheckpointRepository = (
   const loadSession = async (): Promise<NormalizedSave | undefined> => {
     const database = await db();
     const session = await database.get('sessions', 'current');
-    return session?.model;
+    return migrateSaveModel(session?.model);
   };
 
   const clearSession = async (): Promise<void> => {
@@ -178,12 +165,21 @@ export const createCheckpointRepository = (
   const listCheckpoints = async (): Promise<CheckpointRecord[]> => {
     const database = await db();
     const records = await database.getAllFromIndex('checkpoints', 'by-created');
-    return records.reverse();
+    return records
+      .map((record) => {
+        const model = migrateSaveModel(record.model);
+        return model ? { ...record, model } : undefined;
+      })
+      .filter((record): record is CheckpointRecord => record !== undefined)
+      .reverse();
   };
 
   const getCheckpoint = async (id: string): Promise<CheckpointRecord | undefined> => {
     const database = await db();
-    return database.get('checkpoints', id);
+    const record = await database.get('checkpoints', id);
+    if (!record) return undefined;
+    const model = migrateSaveModel(record.model);
+    return model ? { ...record, model } : undefined;
   };
 
   const deleteCheckpoint = async (id: string): Promise<void> => {
@@ -260,8 +256,8 @@ export const createCheckpointRepository = (
       typeof parsed === 'object' && parsed !== null && 'model' in parsed
         ? (parsed as { label?: unknown; model?: unknown })
         : undefined;
-    const model = payload?.model ?? parsed;
-    if (!isNormalizedSave(model)) {
+    const model = migrateSaveModel(payload?.model ?? parsed);
+    if (!model) {
       throw new Error('The checkpoint file does not contain a planner model.');
     }
     const label =

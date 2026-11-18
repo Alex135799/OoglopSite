@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { respaceColumns, type GraphEdge, type LayoutResult } from '../components/lineGraphLayout';
-import { LANE_END_PADDING, LANE_PITCH, routeEdges } from '../components/edgeRouting';
+import { LANE_END_PADDING, LANE_PITCH, laneCenterFor, routeEdges, type Anchor } from '../components/edgeRouting';
 import type {
   SupplyLineModel as DomainSupplyLineModel,
   SupplySourceNode as DomainSupplySourceNode,
@@ -99,6 +99,16 @@ const unitBounds = new Map([
   ['unit:R1', { x: 400, y: 0, width: 220, height: 40 }],
   ['unit:R2', { x: 400, y: 300, width: 220, height: 40 }],
 ]);
+
+describe('lane center clamping', () => {
+  it('keeps short spans from routing past the target anchor', () => {
+    const source: Anchor = { x: 546, y: 1097, side: 'bottom', vertical: true };
+    const target: Anchor = { x: 546, y: 1207, side: 'top', vertical: true };
+    const center = laneCenterFor(source, target, 4);
+    expect(center.centerY).toBeGreaterThanOrEqual(1097 + LANE_END_PADDING);
+    expect(center.centerY).toBeLessThanOrEqual(1207 - LANE_END_PADDING);
+  });
+});
 
 describe('edge lane routing', () => {
   it('gives overlapping spans distinct lanes and reuses lanes for disjoint spans', () => {

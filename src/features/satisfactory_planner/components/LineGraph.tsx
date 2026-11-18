@@ -38,11 +38,13 @@ import {
   optimizeControlSides,
   portFraction,
   respaceColumns,
+  type ControlSide,
   type ControlSideRequest,
   type GraphEdge,
   type MachineAttachment,
 } from './lineGraphLayout';
 import { routeEdges } from './edgeRouting';
+import { createControlSideScorer, findOverlappingControls } from './controlSideScoring';
 import { assignGroupRows, buildProductionGroups, type ProductionGroup } from './productionLayout';
 import { detectCrossingPairs, type CrossingSegment } from './tierCrossings';
 import { plannerColors, usePlannerColors, type PlannerModeColors } from '../theme';
@@ -1231,7 +1233,6 @@ export const LineGraph = ({
           id,
           type: 'building',
           position,
-          selected: id === selectedBuildingId,
           style: { width: NODE_WIDTH, height },
           data: {
             label: node.displayName,
@@ -1255,7 +1256,6 @@ export const LineGraph = ({
           id,
           type: 'transport',
           position,
-          selected: id === selectedBuildingId,
           style: { width: SPLITTER_SIZE, height },
           data: {
             label: node.kind === 'merger' ? 'M' : node.kind === 'storage' || node.kind === 'tank' ? 'T' : node.kind === 'junction' ? 'J' : 'S',
@@ -1325,7 +1325,46 @@ export const LineGraph = ({
       return { x: position.x + width / 2, y: position.y + height / 2 };
     };
 
-    const buildControlSides = (positions: Map<string, { x: number; y: number }>) => {
+    const scorerFor = (
+      positions: Map<string, { x: number; y: number }>,
+      unitBounds: Map<
+        string,
+        { x: number; y: number; width: number; height: number }
+      >,
+    ) =>
+      createControlSideScorer(
+        line,
+        visibleEdges,
+        positions,
+        layout.heights,
+        layout.unitOf,
+        unitBounds,
+      );
+
+    const routeFor = (
+      positions: Map<string, { x: number; y: number }>,
+      unitBounds: Map<
+        string,
+        { x: number; y: number; width: number; height: number }
+      >,
+    ) => (sides: Map<string, ControlSide>) =>
+      routeEdges(
+        line,
+        visibleEdges,
+        positions,
+        layout.heights,
+        sides,
+        layout.unitOf,
+        unitBounds,
+      ).routes;
+
+    const buildControlSides = (
+      positions: Map<string, { x: number; y: number }>,
+      unitBounds: Map<
+        string,
+        { x: number; y: number; width: number; height: number }
+      >,
+    ) => {
       const sideRequests: ControlSideRequest[] = [];
       for (const edge of visibleEdges) {
         for (const [controlId, otherId] of [
@@ -1350,10 +1389,14 @@ export const LineGraph = ({
         positions,
         layout.heights,
         assignControlSides(sideRequests),
+        {
+          score: scorerFor(positions, unitBounds),
+          route: routeFor(positions, unitBounds),
+        },
       );
     };
 
-    const initialSides = buildControlSides(layout.positions);
+    const initialSides = buildControlSides(layout.positions, layout.unitBounds);
     const initialRoutes = routeEdges(
       line,
       visibleEdges,
@@ -1393,8 +1436,8 @@ export const LineGraph = ({
       layout.heights,
     );
     const finalPositions = new Map(positioned.map((node) => [node.id, node.position]));
-    const controlSides = buildControlSides(finalPositions);
-    const edgeRoutes = routeEdges(
+    let controlSides = buildControlSides(finalPositions, finalUnitBounds);
+    let edgeRoutes = routeEdges(
       line,
       visibleEdges,
       finalPositions,
@@ -1403,6 +1446,45 @@ export const LineGraph = ({
       layout.unitOf,
       finalUnitBounds,
     ).routes;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const overlapping = findOverlappingControls(
+        line,
+        visibleEdges,
+        finalPositions,
+        layout.heights,
+        controlSides,
+        layout.unitOf,
+        finalUnitBounds,
+      );
+      if (overlapping.size === 0) break;
+      const refined = optimizeControlSides(
+        line,
+        visibleEdges,
+        finalPositions,
+        layout.heights,
+        controlSides,
+        {
+          score: scorerFor(finalPositions, finalUnitBounds),
+          route: routeFor(finalPositions, finalUnitBounds),
+          exact: true,
+          controlIds: overlapping,
+          maxPasses: 1,
+        },
+      );
+      const before = JSON.stringify([...controlSides.entries()].sort());
+      const after = JSON.stringify([...refined.entries()].sort());
+      if (before === after) break;
+      controlSides = refined;
+      edgeRoutes = routeEdges(
+        line,
+        visibleEdges,
+        finalPositions,
+        layout.heights,
+        controlSides,
+        layout.unitOf,
+        finalUnitBounds,
+      ).routes;
+    }
 
     const obstacles: GraphObstacle[] = layout.visibleIds.flatMap((id) => {
       const node = line.nodes[id];
@@ -1472,7 +1554,16 @@ export const LineGraph = ({
       hiddenCount: layout.hiddenCount,
       hasProblems: layout.problemIds.size > 0,
     };
-  }, [line, findings, problemsOnly, modeColors, selectedBuildingId]);
+  }, [line, findings, problemsOnly, modeColors]);
+
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((node) => ({
+        ...node,
+        selected: node.id === selectedBuildingId,
+      })),
+    [nodes, selectedBuildingId],
+  );
 
   if (!line) {
     return (
@@ -1523,7 +1614,7 @@ export const LineGraph = ({
 
       <Box sx={{ height: { xs: 520, md: 720 }, bgcolor: modeColors.surfaceMuted }}>
         <ReactFlow
-          nodes={nodes}
+          nodes={displayNodes}
           edges={edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}

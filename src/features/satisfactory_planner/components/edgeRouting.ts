@@ -31,7 +31,7 @@ export interface RoutingResult {
   demands: ColumnGapDemand[];
 }
 
-interface Anchor {
+export interface Anchor {
   x: number;
   y: number;
   side: ControlSide;
@@ -68,7 +68,7 @@ const columnKey = (
   return bounds ? Math.round(bounds.x + bounds.width / 2) : undefined;
 };
 
-const anchorFor = (
+export const anchorFor = (
   line: SupplyLineModel,
   edge: GraphEdge,
   nodeId: string,
@@ -110,6 +110,35 @@ const anchorFor = (
     y: position.y + size.height * portFraction(ports, edge.itemId),
     side: 'left',
     vertical: false,
+  };
+};
+
+export const laneCenterFor = (
+  source: Anchor,
+  target: Anchor,
+  laneIndex: number,
+): { centerX: number; centerY: number } => {
+  const horizontal = !source.vertical && !target.vertical;
+  const vertical = source.vertical && target.vertical;
+  const axis =
+    horizontal || (!vertical && Math.abs(target.x - source.x) >= Math.abs(target.y - source.y))
+      ? 'x'
+      : 'y';
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const direction = axis === 'x' ? (dx >= 0 ? 1 : -1) : dy >= 0 ? 1 : -1;
+  const base = axis === 'x' ? source.x : source.y;
+  const span = axis === 'x' ? Math.abs(target.x - source.x) : Math.abs(target.y - source.y);
+  const padding = Math.min(LANE_END_PADDING, span / 2);
+  const low = (axis === 'x' ? Math.min(source.x, target.x) : Math.min(source.y, target.y)) + padding;
+  const high = (axis === 'x' ? Math.max(source.x, target.x) : Math.max(source.y, target.y)) - padding;
+  const laneCoordinate = Math.min(
+    high,
+    Math.max(low, base + direction * (LANE_END_PADDING + laneIndex * LANE_PITCH)),
+  );
+  return {
+    centerX: axis === 'x' ? laneCoordinate : (source.x + target.x) / 2,
+    centerY: axis === 'y' ? laneCoordinate : (source.y + target.y) / 2,
   };
 };
 
@@ -181,21 +210,11 @@ export const routeEdges = (
       );
       if (laneIndex < 0) laneIndex = laneLastEnd.length;
       laneLastEnd[laneIndex] = candidate.spanEnd;
-      const dx = candidate.target.x - candidate.source.x;
-      const dy = candidate.target.y - candidate.source.y;
-      const direction = candidate.axis === 'x' ? (dx >= 0 ? 1 : -1) : dy >= 0 ? 1 : -1;
-      const base = candidate.axis === 'x' ? candidate.source.x : candidate.source.y;
-      const laneCoordinate = base + direction * (LANE_END_PADDING + laneIndex * LANE_PITCH);
+      const center = laneCenterFor(candidate.source, candidate.target, laneIndex);
       routes.set(candidate.edge.id, {
         edgeId: candidate.edge.id,
-        centerX:
-          candidate.axis === 'x'
-            ? laneCoordinate
-            : (candidate.source.x + candidate.target.x) / 2,
-        centerY:
-          candidate.axis === 'y'
-            ? laneCoordinate
-            : (candidate.source.y + candidate.target.y) / 2,
+        centerX: center.centerX,
+        centerY: center.centerY,
         laneIndex,
         spanStart: candidate.spanStart,
         spanEnd: candidate.spanEnd,

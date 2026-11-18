@@ -9,7 +9,7 @@ import type {
 } from './types';
 import type { GameData } from '../api/gameData';
 
-export type DetectableModel = Pick<NormalizedSave, 'buildings' | 'lines' | 'power'>;
+export type DetectableModel = Pick<NormalizedSave, 'buildings' | 'lines' | 'powerNameplate'>;
 
 const severityRank: Record<Severity, number> = {
   critical: 0,
@@ -286,39 +286,44 @@ export const detectBottlenecks = (
     (sum, line) => sum + line.summary.power.expectedGeneration,
     0,
   );
+  const nameplate = model.powerNameplate;
   const generation =
-    expectedSuppliedGeneration > 0 ? suppliedGeneration : model.power.generation;
-  if (model.power.consumption > generation) {
+    expectedSuppliedGeneration > 0 ? suppliedGeneration : nameplate.generation;
+  const headroom = generation - nameplate.consumption;
+  const headroomRatio =
+    generation > 0
+      ? headroom / generation
+      : nameplate.consumption === 0
+        ? 1
+        : 0;
+  if (nameplate.consumption > generation) {
     findings.push({
       id: 'power:deficit',
       severity: 'critical',
       kind: 'power_deficit',
-      message: `Power deficit: ${number(model.power.consumption)} MW demand, ${number(generation)} MW actual generation.`,
-      required: model.power.consumption,
+      message: `Power deficit: ${number(nameplate.consumption)} MW demand, ${number(generation)} MW actual generation.`,
+      required: nameplate.consumption,
       available: generation,
       unit: 'MW',
     });
-  } else if (
-    model.power.generation > 0 &&
-    model.power.headroomRatio < 0.1
-  ) {
+  } else if (nameplate.generation > 0 && headroomRatio < 0.1) {
     findings.push({
       id: 'power:headroom',
       severity: 'warning',
       kind: 'power_deficit',
-      message: `Power headroom is ${Math.round(model.power.headroomRatio * 100)}%: ${number(model.power.generation)} MW generated for ${number(model.power.consumption)} MW demand.`,
-      required: model.power.consumption,
-      available: model.power.generation,
+      message: `Power headroom is ${Math.round(headroomRatio * 100)}%: ${number(generation)} MW generated for ${number(nameplate.consumption)} MW demand.`,
+      required: nameplate.consumption,
+      available: generation,
       unit: 'MW',
     });
   }
 
-  if (model.power.unmodeledGenerators > 0) {
+  if (nameplate.unmodeledGenerators > 0) {
     findings.push({
       id: 'power:unmodeled-generators',
       severity: 'info',
       kind: 'unmodeled',
-      message: `${model.power.unmodeledGenerators} generator(s) are not modeled, so generation may be understated.`,
+      message: `${nameplate.unmodeledGenerators} generator(s) are not modeled, so generation may be understated.`,
       unit: 'MW',
     });
   }

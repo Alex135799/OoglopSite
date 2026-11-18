@@ -10,11 +10,14 @@ import type {
   ItemRate,
   NormalizedSave,
   SaveCounts,
+  Coverage,
+  PowerNameplate,
   SplitterNode,
   TransportRun,
 } from '../domain/types';
 import { gameData, resolveTypeId, type GameData, type GameRecipe } from '../api/gameData';
 import { effectiveMultiplier, estimatedPower, extractorRate, inputMultiplier, perMinute, round } from './rateMath';
+import { transportNetworkFromLegacy } from './transportNetwork';
 
 interface RawProperty {
   type?: string;
@@ -985,6 +988,61 @@ export interface NormalizeOptions {
   data?: GameData;
 }
 
+const buildingKind = (building: Building, data: GameData): Building['kind'] => {
+  if (data.generators[building.typeId]) return 'generator';
+  if (data.extractors[building.typeId]) return 'extractor';
+  if (data.machines[building.typeId]) return 'machine';
+  return building.modeled ? 'machine' : 'unmodeled';
+};
+
+const syncBuildingState = (buildings: Building[], data: GameData): void => {
+  for (const building of buildings) {
+    const kind = buildingKind(building, data);
+    const recipe = {
+      ...(building.recipeId ? { recipeId: building.recipeId } : {}),
+      ...(building.recipeName ? { recipeName: building.recipeName } : {}),
+      clock: building.clock,
+      boost: building.boost,
+      shards: building.shards,
+      inputs: building.inputs,
+      outputs: building.outputs,
+      ...(building.recipeInputs ? { recipeInputs: building.recipeInputs } : {}),
+      ...(building.recipeOutputs ? { recipeOutputs: building.recipeOutputs } : {}),
+    };
+    Object.assign(building, {
+      kind,
+      physical: {
+        ...(building.location ? { location: building.location } : {}),
+        ...(building.physicalGroup ? { physicalGroup: building.physicalGroup } : {}),
+        ...(building.connected ? { connected: true } : {}),
+      },
+      modeling: {
+        modeled: building.modeled,
+        ...(building.knownType ? { knownType: true } : {}),
+      },
+      power: {
+        consumption: building.powerConsumption,
+        generation: building.powerGeneration,
+      },
+      ...(kind === 'machine' || kind === 'generator' || kind === 'extractor'
+        ? { recipe }
+        : {}),
+      ...(kind === 'generator'
+        ? {
+            fuel: {
+              ...(building.selectedFuel ? { selectedFuel: building.selectedFuel } : {}),
+              ...(building.fuelBuffer ? { fuelBuffer: building.fuelBuffer } : {}),
+              ...(building.fuelUnknown ? { fuelUnknown: true } : {}),
+            },
+          }
+        : {}),
+    });
+    if (kind === 'unmodeled') {
+      delete (building as { recipe?: unknown }).recipe;
+    }
+  }
+};
+
 export const normalizeSave = (
   save: SatisfactorySave,
   options: NormalizeOptions,
@@ -1199,6 +1257,11 @@ export const normalizeSave = (
     const location = locationOf(object);
     const physicalGroup = physicalConnectivity.groupFor(object.instanceName);
     buildings.push({
+      kind: 'machine',
+      physical: {},
+      modeling: { modeled: false },
+      power: { consumption: 0, generation: 0 },
+      recipe: { clock: 1, boost: 0, shards: 0, inputs: [], outputs: [] },
       id: object.instanceName,
       typeId,
       displayName,
@@ -1232,7 +1295,7 @@ export const normalizeSave = (
       ...(physicalGroup ? { physicalGroup } : {}),
       ...(location ? { location } : {}),
       ...(notes.length ? { notes } : {}),
-    });
+    } as Building);
   }
 
   inferExtractorResources(buildings, data, physicalConnectivity);
@@ -1298,6 +1361,7 @@ export const normalizeSave = (
       `Fuel inferred from upstream storage: ${data.items[inferred.item!]?.name ?? inferred.item}.`,
     ];
   }
+  syncBuildingState(buildings, data);
   transportData = collectTransportNodes(objects, buildings, index, data);
   const transportNodes = transportData.nodes;
 
@@ -1336,8 +1400,24 @@ export const normalizeSave = (
     unmodeledByType.set(building.typeId, (unmodeledByType.get(building.typeId) ?? 0) + 1);
   }
 
+  const coverage: Coverage = {
+    totalBuildings: buildings.length,
+    modeledBuildings: modeled.length,
+    ratio: buildings.length === 0 ? 1 : round(modeled.length / buildings.length, 4),
+    unmodeledTypes: [...unmodeledByType.entries()]
+      .map(([typeId, count]) => ({ typeId, count }))
+      .sort((a, b) => b.count - a.count || a.typeId.localeCompare(b.typeId)),
+  };
+  const powerNameplate: PowerNameplate = {
+    generation,
+    consumption,
+    generators: generatorCount,
+    consumers: consumerCount,
+    unmodeledGenerators,
+  };
+
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     gameDataVersion: data.gameVersion,
     saveGameVersion: `save ${save.header.saveVersion} (build ${save.header.buildVersion})`,
     importedAt: options.importedAt ?? new Date().toISOString(),
@@ -1347,6 +1427,9 @@ export const normalizeSave = (
       size: options.size,
     },
     buildings,
+    transport: transportNetworkFromLegacy(transportNodes, transportData.runs),
+    powerNameplate,
+    report: { coverage, counts, warnings },
     transportNodes,
     transportRuns: transportData.runs,
     lines: [],
@@ -1360,14 +1443,7 @@ export const normalizeSave = (
       unmodeledGenerators,
     },
     findings: [],
-    coverage: {
-      totalBuildings: buildings.length,
-      modeledBuildings: modeled.length,
-      ratio: buildings.length === 0 ? 1 : round(modeled.length / buildings.length, 4),
-      unmodeledTypes: [...unmodeledByType.entries()]
-        .map(([typeId, count]) => ({ typeId, count }))
-        .sort((a, b) => b.count - a.count || a.typeId.localeCompare(b.typeId)),
-    },
+    coverage,
     counts,
     warnings,
   };

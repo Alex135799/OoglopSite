@@ -289,7 +289,7 @@ describe('parseSaveFile', () => {
         return worker;
       }
     });
-    await expect(parseSaveFile(file('default.sav'))).resolves.toMatchObject({ schemaVersion: 1 });
+    await expect(parseSaveFile(file('default.sav'))).resolves.toMatchObject({ schemaVersion: 2 });
     vi.unstubAllGlobals();
   });
 

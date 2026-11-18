@@ -94,11 +94,10 @@ describe('normalizeSave', () => {
       modeledBuildings: 1,
       ratio: 1,
     });
-    expect(parsed.lines).toHaveLength(1);
-    expect(parsed.lines[0].outputItems).toEqual(['Desc_SAM_C']);
-    expect(analyzeModel(parsed).findings.some((finding) => finding.kind === 'power_deficit')).toBe(
-      true,
-    );
+    const analysis = analyzeModel(parsed);
+    expect(analysis.lines).toHaveLength(1);
+    expect(analysis.lines[0].outputItems).toEqual(['Desc_SAM_C']);
+    expect(analysis.findings.some((finding) => finding.kind === 'power_deficit')).toBe(true);
     expect(parsed.warnings).toEqual([]);
     expect(JSON.parse(JSON.stringify(parsed))).toEqual(parsed);
   });

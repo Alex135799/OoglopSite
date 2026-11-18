@@ -1,10 +1,19 @@
-import { gameData } from '../api/gameData';
+import { gameData, itemName } from '../api/gameData';
+import { buildLines } from './buildLines';
 import { buildSupplyLineModel, type AssignedTransportNodes } from './buildSupplyLineModel';
 import { detectBottlenecks } from './detectBottlenecks';
 import type { LineStats } from './lineStats';
-import type { Finding, NormalizedSave, SupplyLineModel } from './types';
+import type {
+  Finding,
+  NormalizedSave,
+  ProductionLine,
+  SplitterNode,
+  TransportRun,
+  SupplyLineModel,
+} from './types';
 
 export interface PlannerAnalysis {
+  lines: ProductionLine[];
   supplyLines: SupplyLineModel[];
   findings: Finding[];
   lineStats: LineStats;
@@ -16,7 +25,95 @@ export interface PlannerAnalysis {
   };
 }
 
-const mergeTransportLines = (model: NormalizedSave) => {
+export interface ReconstructedTransport {
+  nodes: SplitterNode[];
+  runs: TransportRun[];
+}
+
+export const reconstructTransport = (
+  model: NormalizedSave,
+): ReconstructedTransport => {
+  const network = model.transport;
+  if (network.controls.length === 0 && network.edges.length === 0) {
+    return {
+      nodes: model.transportNodes ?? [],
+      runs: model.transportRuns ?? [],
+    };
+  }
+  const controls = new Map(network.controls.map((control) => [control.id, control]));
+  const inputs = new Map<string, Set<string>>();
+  const outputs = new Map<string, Set<string>>();
+  const directInputs = new Map<string, Set<string>>();
+  const directOutputs = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, key: string, value: string) => {
+    const set = map.get(key) ?? new Set<string>();
+    set.add(value);
+    map.set(key, set);
+  };
+  const runs: TransportRun[] = [];
+  for (const edge of network.edges) {
+    const source = controls.get(edge.sourceNodeId);
+    const target = controls.get(edge.targetNodeId);
+    if (source) {
+      add(outputs, source.id, edge.targetNodeId);
+      if (edge.medium === 'direct') add(directOutputs, source.id, edge.targetNodeId);
+    }
+    if (target) {
+      add(inputs, target.id, edge.sourceNodeId);
+      if (edge.medium === 'direct') add(directInputs, target.id, edge.sourceNodeId);
+    }
+    if (edge.medium !== 'direct') {
+      runs.push({
+        id: edge.id,
+        medium: edge.medium,
+        typeId: edge.typeId ?? edge.medium,
+        fromNodeId: edge.sourceNodeId,
+        toNodeId: edge.targetNodeId,
+        ...(edge.itemId ? { itemId: edge.itemId } : {}),
+        ...(edge.capacity !== undefined ? { capacity: edge.capacity } : {}),
+        ...(edge.unknown ? { unknown: true } : {}),
+        segmentCount: edge.segmentCount,
+        segmentIds: edge.segmentIds,
+      });
+    }
+  }
+  const nodes: SplitterNode[] = network.controls.map((control) => {
+    const nodeInputs = [...(inputs.get(control.id) ?? [])].sort();
+    const nodeOutputs = [...(outputs.get(control.id) ?? [])].sort();
+    const nodeDirectInputs = [...(directInputs.get(control.id) ?? [])].sort();
+    const nodeDirectOutputs = [...(directOutputs.get(control.id) ?? [])].sort();
+    return {
+      ...control,
+      inputs: nodeInputs,
+      outputs: nodeOutputs,
+      ...(nodeDirectInputs.length > 0 ? { directInputs: nodeDirectInputs } : {}),
+      ...(nodeDirectOutputs.length > 0 ? { directOutputs: nodeDirectOutputs } : {}),
+      ...(nodeDirectInputs.length > 0
+        ? {
+            inputRoles: nodeDirectInputs.map((id) => ({
+              id,
+              role: controls.has(id) ? 'continuation' as const : 'sink' as const,
+            })),
+          }
+        : {}),
+      ...(nodeDirectOutputs.length > 0
+        ? {
+            outputRoles: nodeDirectOutputs.map((id) => ({
+              id,
+              role: controls.has(id) ? 'continuation' as const : 'tap' as const,
+            })),
+          }
+        : {}),
+    };
+  });
+  return { nodes, runs };
+};
+
+const mergeTransportLines = (
+  lines: ProductionLine[],
+  nodes: SplitterNode[],
+  runs: TransportRun[],
+) => {
   const parent = new Map<string, string>();
   const find = (id: string): string => {
     const value = parent.get(id) ?? id;
@@ -31,29 +128,35 @@ const mergeTransportLines = (model: NormalizedSave) => {
     if (ra !== rb) parent.set(rb, ra);
   };
   const lineForBuilding = new Map<string, string>();
-  for (const line of model.lines) {
+  for (const line of lines) {
     for (const id of line.buildingIds) lineForBuilding.set(id, line.id);
   }
+  const controlIds = new Set(nodes.map((node) => node.id));
+  const keyFor = (id: string): string => {
+    const lineId = lineForBuilding.get(id);
+    if (lineId) return lineId;
+    return controlIds.has(id) ? `control:${id}` : `endpoint:${id}`;
+  };
   const joinIds = (ids: string[]) => {
-    const lineIds = [...new Set(ids.map((id) => lineForBuilding.get(id)).filter(Boolean))] as string[];
-    for (let index = 1; index < lineIds.length; index += 1) {
-      union(lineIds[0], lineIds[index]);
+    const keys = [...new Set(ids.map(keyFor))];
+    for (let index = 1; index < keys.length; index += 1) {
+      union(keys[0], keys[index]);
     }
   };
-  for (const node of model.transportNodes ?? []) {
-    joinIds([...node.inputs, ...node.outputs]);
+  for (const node of nodes) {
+    joinIds([node.id, ...node.inputs, ...node.outputs]);
   }
-  for (const run of model.transportRuns ?? []) {
+  for (const run of runs) {
     joinIds([run.fromNodeId, run.toNodeId]);
   }
-  const groups = new Map<string, typeof model.lines>();
-  for (const line of model.lines) {
+  const groups = new Map<string, ProductionLine[]>();
+  for (const line of lines) {
     const root = find(line.id);
     const list = groups.get(root) ?? [];
     list.push(line);
     groups.set(root, list);
   }
-  if ([...groups.values()].every((group) => group.length === 1)) return model.lines;
+  if ([...groups.values()].every((group) => group.length === 1)) return lines;
   return [...groups.values()].map((group) => {
     if (group.length === 1) return group[0];
     const balanceByItem = new Map<string, { itemId: string; supply: number; demand: number }>();
@@ -84,7 +187,11 @@ export const analyzeModel = (
   model: NormalizedSave,
   data = gameData,
 ): PlannerAnalysis => {
-  const lines = mergeTransportLines(model);
+  const transport = reconstructTransport(model);
+  const derivedLines = buildLines(model.buildings, {
+    itemName: (itemId) => itemName(data, itemId),
+  });
+  const lines = mergeTransportLines(derivedLines, transport.nodes, transport.runs);
   const lineForBuilding = new Map<string, string>();
   for (const line of lines) {
     for (const buildingId of line.buildingIds) lineForBuilding.set(buildingId, line.id);
@@ -113,15 +220,16 @@ export const analyzeModel = (
 
   const transportLine = new Map<string, string>();
   const transportById = new Map(
-    (model.transportNodes ?? []).map((transport) => [transport.id, transport]),
+    transport.nodes.map((node) => [node.id, node]),
   );
-  for (const transport of model.transportNodes ?? []) {
+  for (const transportNode of transport.nodes) {
+    const transport = transportNode;
     const lineId = chooseLine([...transport.inputs, ...transport.outputs]);
     if (!lineId) continue;
     transportLine.set(transport.id, lineId);
     ensure(lineId).transportNodes.push(transport);
   }
-  for (const run of model.transportRuns ?? []) {
+  for (const run of transport.runs) {
     const lineId =
       chooseLine([run.fromNodeId, run.toNodeId]) ??
       transportLine.get(run.fromNodeId) ??
@@ -181,10 +289,7 @@ export const analyzeModel = (
       actualConsumption: 0,
     },
   );
-  const findings = [
-    ...detectBottlenecks(model, data, supplyLines),
-    ...(model.findings ?? []),
-  ];
+  const findings = detectBottlenecks(model, data, supplyLines);
 
   const modeledIds = new Set(
     model.buildings.filter((building) => building.modeled).map((building) => building.id),
@@ -215,6 +320,7 @@ export const analyzeModel = (
   };
 
   return {
+    lines,
     supplyLines,
     findings,
     lineStats,

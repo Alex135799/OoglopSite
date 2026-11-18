@@ -20,7 +20,6 @@ import { BuildingDetails } from './components/BuildingDetails';
 import { CheckpointList } from './components/CheckpointList';
 import { PlannerInfo } from './components/PlannerInfo';
 import { analyzeModel } from './domain/analyzeModel';
-import { getLineStats } from './domain/lineStats';
 import { usePlannerColors } from './theme';
 import { usePlannerView } from './plannerView';
 import satisfactoryBanner from './assets/satisfactory_banner.jpg';
@@ -56,6 +55,12 @@ export const PlannerPage = ({
   const { view } = usePlannerView();
   const analysis = useMemo(() => (model ? analyzeModel(model) : undefined), [model]);
   const lineStats = analysis?.lineStats;
+
+  useEffect(() => {
+    if (!analysis || selectedLineId) return;
+    const first = analysis.lines.find((line) => line.buildingIds.length > 1);
+    if (first) setSelectedLineId(first.id);
+  }, [analysis, selectedLineId]);
   const displayLines =
     analysis?.supplyLines.filter(
       (line) =>
@@ -83,7 +88,7 @@ export const PlannerPage = ({
   const loadModel = (next: NormalizedSave, file: File | null) => {
     setModel(next);
     setCurrentFile(file);
-    setSelectedLineId(getLineStats(next).activeLines[0]?.id);
+    setSelectedLineId(undefined);
     setSelectedBuildingId(undefined);
     setTab('overview');
     void repository.saveSession(next).catch(() => undefined);
@@ -97,7 +102,7 @@ export const PlannerPage = ({
         if (!active || importStartedRef.current || !saved) return;
         setModel(saved);
         setCurrentFile(null);
-        setSelectedLineId(getLineStats(saved).activeLines[0]?.id);
+        setSelectedLineId(undefined);
         setSelectedBuildingId(undefined);
         setTab('overview');
       })

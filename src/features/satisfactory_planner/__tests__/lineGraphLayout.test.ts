@@ -22,6 +22,8 @@ import type {
   SupplyTransformerNode,
   TransportRun,
 } from '../domain/types';
+import { createControlSideScorer } from '../components/controlSideScoring';
+import { routeEdges } from '../components/edgeRouting';
 import { building, line, model, rates } from './helpers';
 
 const source = (id: string, item: string) =>
@@ -249,12 +251,50 @@ describe('control side assignment', () => {
       { key: controlSideKey('e3', 'M'), controlId: 'M', controlCenter, otherCenter: { x: 902, y: 398 } },
       { key: controlSideKey('e4', 'M'), controlId: 'M', controlCenter, otherCenter: { x: 1106, y: 618 } },
     ];
+    const unitOf = new Map(
+      ['S1', 'S2', 'S3', 'D', 'M'].map((id) => [id, `unit:${id}`]),
+    );
+    const unitBounds = new Map(
+      ['S1', 'S2', 'S3', 'D', 'M'].map((id) => {
+        const position = positions.get(id)!;
+        const control = id === 'M';
+        return [
+          `unit:${id}`,
+          {
+            x: position.x,
+            y: position.y,
+            width: control ? CONTROL_SIZE : NODE_WIDTH,
+            height: control ? CONTROL_SIZE : 40,
+          },
+        ] as const;
+      }),
+    );
     const optimized = optimizeControlSides(
       splitLine,
       edges,
       positions,
       heights,
       assignControlSides(requests),
+      {
+        score: createControlSideScorer(
+          splitLine,
+          edges,
+          positions,
+          heights,
+          unitOf,
+          unitBounds,
+        ),
+        route: (sides) =>
+          routeEdges(
+            splitLine,
+            edges,
+            positions,
+            heights,
+            sides,
+            unitOf,
+            unitBounds,
+          ).routes,
+      },
     );
     expect(optimized.get(controlSideKey('e1', 'M'))).toBe('top');
     expect(optimized.get(controlSideKey('e2', 'M'))).toBe('left');

@@ -2,15 +2,17 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PlannerSummary } from '../components/PlannerSummary';
 import { analyzeModel } from '../domain/analyzeModel';
-import { building, line, model } from './helpers';
+import { building, model, rates } from './helpers';
 
 describe('PlannerSummary', () => {
   it('renders warnings, unmodeled types and a power deficit', () => {
     const summaryModel = model({
           source: { fileName: 'big.sav', sha256: 'e'.repeat(64), size: 2048 },
           warnings: ['Save is newer than the dataset.', 'Modded content detected.'],
-          buildings: [building('A'), building('B')],
-          lines: [line('line-1', ['A', 'B'], { outputItems: ['Desc_IronPlate_C'] })],
+          buildings: [
+            building('A', { outputs: rates({ Desc_IronPlate_C: 10 }) }),
+            building('B', { inputs: rates({ Desc_IronPlate_C: 10 }) }),
+          ],
           coverage: {
             totalBuildings: 4,
             modeledBuildings: 2,
@@ -43,8 +45,10 @@ describe('PlannerSummary', () => {
 
   it('hides the unsupported section when there are none', () => {
     const summaryModel = model({
-          buildings: [building('A'), building('B')],
-          lines: [line('line-1', ['A', 'B'], { outputItems: ['Desc_IronPlate_C'] })],
+          buildings: [
+            building('A', { outputs: rates({ Desc_IronPlate_C: 10 }) }),
+            building('B', { inputs: rates({ Desc_IronPlate_C: 10 }) }),
+          ],
           coverage: {
             totalBuildings: 2,
             modeledBuildings: 2,

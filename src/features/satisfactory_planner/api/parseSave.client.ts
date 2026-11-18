@@ -57,10 +57,10 @@ const isNormalizedSave = (value: unknown): value is NormalizedSave => {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<NormalizedSave>;
   return (
-    candidate.schemaVersion === 1 &&
+    candidate.schemaVersion === 2 &&
     Array.isArray(candidate.buildings) &&
-    Array.isArray(candidate.lines) &&
-    Array.isArray(candidate.findings) &&
+    Array.isArray(candidate.transport?.controls) &&
+    Array.isArray(candidate.transport?.edges) &&
     typeof candidate.gameDataVersion === 'string'
   );
 };
