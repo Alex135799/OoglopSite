@@ -150,7 +150,7 @@ describe('LineGraph', () => {
       ],
     });
     const onSelect = vi.fn();
-    render(
+    const { container } = render(
       <LineGraph
         line={supply(buildings, splitLine, [
           {
@@ -166,6 +166,19 @@ describe('LineGraph', () => {
       />,
     );
     expect(screen.getAllByText('S')).toHaveLength(1);
+    const splitter = screen.getByText('S').closest('.react-flow__node')!;
+    expect(splitter.querySelectorAll('.react-flow__handle')).toHaveLength(24);
+    for (const handle of splitter.querySelectorAll('.react-flow__handle')) {
+      expect((handle as HTMLElement).style.opacity).toBe('0');
+    }
+    for (const handleId of [
+      'in-top-left-top',
+      'in-top-left-left',
+      'out-bottom-right-right',
+      'out-bottom-right-bottom',
+    ]) {
+      expect(container.querySelector(`[data-handleid="${handleId}"]`)).toBeInTheDocument();
+    }
     fireEvent.click(screen.getByText('S'));
     expect(onSelect).toHaveBeenCalledWith('splitter-1');
   });

@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { respaceColumns, type GraphEdge, type LayoutResult } from '../components/lineGraphLayout';
-import { LANE_END_PADDING, LANE_PITCH, laneCenterFor, routeEdges, type Anchor } from '../components/edgeRouting';
+import {
+  controlSideKey,
+  respaceColumns,
+  type ControlConnection,
+  type ControlSide,
+  type GraphEdge,
+  type LayoutResult,
+} from '../components/lineGraphLayout';
+import {
+  LANE_END_PADDING,
+  LANE_PITCH,
+  anchorFor,
+  laneCenterFor,
+  routeEdges,
+  type Anchor,
+} from '../components/edgeRouting';
 import type {
+  SupplyControlNode as DomainSupplyControlNode,
   SupplyLineModel as DomainSupplyLineModel,
   SupplySourceNode as DomainSupplySourceNode,
   SupplyTransformerNode as DomainSupplyTransformerNode,
@@ -169,5 +184,42 @@ describe('edge lane routing', () => {
     expect(result.positions.get('C')?.x).toBe(800);
     expect(result.unitShifts.get('unit:B')).toBe(60);
     expect(result.unitShifts.get('unit:C')).toBe(100);
+  });
+
+  it('uses the selected cardinal approach at a diagonal anchor', () => {
+    const control: DomainSupplyControlNode = {
+      id: 'C',
+      type: 'control',
+      kind: 'splitter',
+      displayName: 'C',
+      position: { x: 100, y: 100, z: 0 },
+      itemId: 'Iron',
+      inputs: [],
+      outputs: [],
+      expectedThroughput: 30,
+      actualThroughput: 30,
+    };
+    const controlLine = { ...line, nodes: { ...line.nodes, C: control } };
+    const controlEdge = edge('c-r', 'C', 'R1');
+    const controlPositions = new Map(positions);
+    controlPositions.set('C', { x: 100, y: 100 });
+    const controlHeights = new Map(heights);
+    controlHeights.set('C', 44);
+    const cases: Array<[ControlConnection, ControlSide, boolean]> = [
+      ['top-left-top', 'top', true],
+      ['top-left-left', 'left', false],
+    ];
+    for (const [connection, side, vertical] of cases) {
+      const anchor = anchorFor(
+        controlLine,
+        controlEdge,
+        'C',
+        'from',
+        controlPositions,
+        controlHeights,
+        new Map([[controlSideKey(controlEdge.id, 'C'), connection]]),
+      );
+      expect(anchor).toMatchObject({ x: 111, y: 111, side, vertical });
+    }
   });
 });

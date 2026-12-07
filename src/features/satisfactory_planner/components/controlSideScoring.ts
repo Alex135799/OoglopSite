@@ -2,13 +2,18 @@ import { Position, getSmoothStepPath } from '@xyflow/react';
 import type { SupplyLineModel } from '../domain/types';
 import { anchorFor, laneCenterFor, routeEdges, type Anchor } from './edgeRouting';
 import {
-  segmentsCross,
+  type ControlConnection,
   type ControlSide,
   type ControlSideCost,
   type ControlSideRoute,
   type ControlSideScorer,
   type GraphEdge,
+  controlSideKey,
+  isControlCornerConnection,
 } from './lineGraphLayout';
+import { detectCrossingPairs } from './tierCrossings';
+
+export const CONTROL_CORNER_BEND_PREFERENCE = 0.5;
 
 export interface ControlSideWeights {
   bend: number;
@@ -29,12 +34,6 @@ export const DEFAULT_CONTROL_SIDE_WEIGHTS: ControlSideWeights = {
 interface Point {
   x: number;
   y: number;
-}
-
-interface Segment {
-  id: string;
-  a: Point;
-  b: Point;
 }
 
 type UnitBounds = Map<
@@ -214,7 +213,7 @@ const routedEdge = (
   edge: GraphEdge,
   positions: Map<string, Point>,
   heights: Map<string, number>,
-  sides: Map<string, ControlSide>,
+  sides: Map<string, ControlConnection>,
   routes: ReadonlyMap<string, ControlSideRoute>,
 ): RoutedEdge | undefined => {
   const source = anchorFor(line, edge, edge.from, 'from', positions, heights, sides);
@@ -251,7 +250,7 @@ export const findOverlappingControls = (
   edges: GraphEdge[],
   positions: Map<string, Point>,
   heights: Map<string, number>,
-  sides: Map<string, ControlSide>,
+  sides: Map<string, ControlConnection>,
   unitOf: Map<string, string>,
   unitBounds: UnitBounds,
 ): Set<string> => {
@@ -306,7 +305,7 @@ export const createControlSideScorer = (
     unitOf,
     unitBounds,
   ).routes;
-  const segments: Segment[] = [];
+  const routedEdges: RoutedEdge[] = [];
   const routedSegments: PathSegment[] = [];
   const focusIds = focusEdges
     ? new Set(focusEdges.map((edge) => edge.id))
@@ -318,12 +317,8 @@ export const createControlSideScorer = (
   for (const edge of edges) {
     const routed = routedEdge(line, edge, positions, heights, sides, routes);
     if (!routed) continue;
+    routedEdges.push(routed);
     const { source, target, route, path } = routed;
-    segments.push({
-      id: edge.id,
-      a: { x: source.x, y: source.y },
-      b: { x: target.x, y: target.y },
-    });
     if (focusIds && !focusIds.has(edge.id)) continue;
     routedSegments.push(...routed.segments);
     const rawBends = countPathBends(path);
@@ -341,51 +336,32 @@ export const createControlSideScorer = (
       controlId && isContinuation(line, edge, controlId)
         ? weights.continuationBend
         : weights.bend;
+    const diagonalControlEndpoints = [edge.from, edge.to].filter((id) => {
+      if (line.nodes[id]?.type !== 'control') return false;
+      const connection = sides.get(controlSideKey(edge.id, id));
+      return connection !== undefined && !isControlCornerConnection(connection);
+    }).length;
 
     bends += edgeBends;
-    weightedBends += edgeBends * bendWeight;
+    weightedBends +=
+      edgeBends * bendWeight +
+      diagonalControlEndpoints * CONTROL_CORNER_BEND_PREFERENCE;
     length += Math.abs(target.x - source.x) + Math.abs(target.y - source.y);
   }
 
   let crossings = 0;
-  if (focusIds) {
-    const focused = segments.filter((segment) => focusIds.has(segment.id));
-    const fixed = segments.filter((segment) => !focusIds.has(segment.id));
-    for (const segment of focused) {
-      for (const other of fixed) {
-        if (segmentsCross(segment.a, segment.b, other.a, other.b)) {
-          crossings += 1;
-        }
-      }
-    }
-    for (let first = 0; first < focused.length; first += 1) {
-      for (let second = first + 1; second < focused.length; second += 1) {
-        if (
-          segmentsCross(
-            focused[first].a,
-            focused[first].b,
-            focused[second].a,
-            focused[second].b,
-          )
-        ) {
-          crossings += 1;
-        }
-      }
-    }
-  } else {
-    for (let first = 0; first < segments.length; first += 1) {
-      for (let second = first + 1; second < segments.length; second += 1) {
-        if (
-          segmentsCross(
-            segments[first].a,
-            segments[first].b,
-            segments[second].a,
-            segments[second].b,
-          )
-        ) {
-          crossings += 1;
-        }
-      }
+  for (let first = 0; first < routedEdges.length; first += 1) {
+    for (let second = first + 1; second < routedEdges.length; second += 1) {
+      const a = routedEdges[first];
+      const b = routedEdges[second];
+      if (focusIds && !focusIds.has(a.edge.id) && !focusIds.has(b.edge.id)) continue;
+      crossings += detectCrossingPairs(
+        [...a.segments, ...b.segments].map((segment) => ({
+          id: segment.edgeId,
+          a: segment.a,
+          b: segment.b,
+        })),
+      ).length;
     }
   }
 

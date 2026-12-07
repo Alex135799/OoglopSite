@@ -595,6 +595,69 @@ export const layoutSupplyGraph = (
 };
 
 export type ControlSide = 'left' | 'right' | 'top' | 'bottom';
+export type ControlDiagonalAnchor = 'top-left' | 'top-right' | 'bottom-right' | 'bottom-left';
+export type ControlAnchor = ControlSide | ControlDiagonalAnchor;
+export type ControlConnection = ControlSide | `${ControlDiagonalAnchor}-${ControlSide}`;
+
+export const CONTROL_ANCHORS: ControlAnchor[] = [
+  'right',
+  'left',
+  'bottom',
+  'top',
+  'top-left',
+  'top-right',
+  'bottom-right',
+  'bottom-left',
+];
+
+const CONTROL_SIDES: ControlSide[] = ['right', 'left', 'bottom', 'top'];
+const SIDE_VECTORS: Record<ControlSide, { x: number; y: number }> = {
+  right: { x: 1, y: 0 },
+  left: { x: -1, y: 0 },
+  bottom: { x: 0, y: 1 },
+  top: { x: 0, y: -1 },
+};
+const DIAGONAL_CONTROL_CONNECTIONS: Array<{
+  anchor: ControlDiagonalAnchor;
+  side: ControlSide;
+  connection: ControlConnection;
+}> = [
+  { anchor: 'top-left', side: 'top', connection: 'top-left-top' },
+  { anchor: 'top-left', side: 'left', connection: 'top-left-left' },
+  { anchor: 'top-right', side: 'top', connection: 'top-right-top' },
+  { anchor: 'top-right', side: 'right', connection: 'top-right-right' },
+  { anchor: 'bottom-right', side: 'right', connection: 'bottom-right-right' },
+  { anchor: 'bottom-right', side: 'bottom', connection: 'bottom-right-bottom' },
+  { anchor: 'bottom-left', side: 'bottom', connection: 'bottom-left-bottom' },
+  { anchor: 'bottom-left', side: 'left', connection: 'bottom-left-left' },
+];
+
+export const CONTROL_CONNECTIONS: ControlConnection[] = [
+  ...CONTROL_SIDES,
+  ...DIAGONAL_CONTROL_CONNECTIONS.map((entry) => entry.connection),
+];
+
+const isControlSide = (connection: string): connection is ControlSide =>
+  connection in SIDE_VECTORS;
+
+export const isControlCornerConnection = (
+  connection: ControlConnection,
+): connection is ControlSide => isControlSide(connection);
+
+export const controlConnectionAnchor = (connection: ControlConnection): ControlAnchor =>
+  isControlSide(connection)
+    ? connection
+    : connection.slice(0, connection.lastIndexOf('-')) as ControlDiagonalAnchor;
+
+export const controlConnectionSide = (connection: ControlConnection): ControlSide =>
+  isControlSide(connection)
+    ? connection
+    : connection.slice(connection.lastIndexOf('-') + 1) as ControlSide;
+
+export const controlHandleId = (
+  role: 'in' | 'out',
+  connection: ControlConnection,
+): string => `${role}-${connection}`;
 
 export const controlSideKey = (edgeId: string, controlId: string): string =>
   `${edgeId}\u0000${controlId}`;
@@ -624,18 +687,10 @@ export interface ControlSideRoute {
 export type ControlSideRoutes = ReadonlyMap<string, ControlSideRoute>;
 
 export type ControlSideScorer = (
-  sides: Map<string, ControlSide>,
+  sides: Map<string, ControlConnection>,
   focusEdges?: GraphEdge[],
   routes?: ControlSideRoutes,
 ) => ControlSideCost;
-
-const CONTROL_SIDES: ControlSide[] = ['right', 'left', 'bottom', 'top'];
-const SIDE_VECTORS: Record<ControlSide, { x: number; y: number }> = {
-  right: { x: 1, y: 0 },
-  left: { x: -1, y: 0 },
-  bottom: { x: 0, y: 1 },
-  top: { x: 0, y: -1 },
-};
 
 const sidePenalty = (request: ControlSideRequest, side: ControlSide): number => {
   const dx = request.otherCenter.x - request.controlCenter.x;
@@ -648,7 +703,7 @@ const sidePenalty = (request: ControlSideRequest, side: ControlSide): number => 
 
 export const assignControlSides = (
   requests: ControlSideRequest[],
-): Map<string, ControlSide> => {
+): Map<string, ControlConnection> => {
   const byControl = new Map<string, ControlSideRequest[]>();
   for (const request of requests) {
     const list = byControl.get(request.controlId) ?? [];
@@ -656,7 +711,7 @@ export const assignControlSides = (
     byControl.set(request.controlId, list);
   }
 
-  const result = new Map<string, ControlSide>();
+  const result = new Map<string, ControlConnection>();
   for (const [, list] of [...byControl.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const pending = [...list].sort((a, b) => a.key.localeCompare(b.key));
     const available = new Set(CONTROL_SIDES);
@@ -701,9 +756,9 @@ interface Point {
   y: number;
 }
 
-export const sideAnchor = (center: Point, side: ControlSide): Point => {
+export const sideAnchor = (center: Point, connection: ControlConnection): Point => {
   const offset = CONTROL_SIZE / 2;
-  switch (side) {
+  switch (controlConnectionAnchor(connection)) {
     case 'left':
       return { x: center.x - offset, y: center.y };
     case 'right':
@@ -712,6 +767,14 @@ export const sideAnchor = (center: Point, side: ControlSide): Point => {
       return { x: center.x, y: center.y - offset };
     case 'bottom':
       return { x: center.x, y: center.y + offset };
+    case 'top-left':
+      return { x: center.x - offset / 2, y: center.y - offset / 2 };
+    case 'top-right':
+      return { x: center.x + offset / 2, y: center.y - offset / 2 };
+    case 'bottom-right':
+      return { x: center.x + offset / 2, y: center.y + offset / 2 };
+    case 'bottom-left':
+      return { x: center.x - offset / 2, y: center.y + offset / 2 };
   }
 };
 
@@ -747,7 +810,7 @@ export const segmentsCross = (a: Point, b: Point, c: Point, d: Point): boolean =
 
 export interface ControlSideOptimizationOptions {
   score: ControlSideScorer;
-  route: (sides: Map<string, ControlSide>) => ControlSideRoutes;
+  route: (sides: Map<string, ControlConnection>) => ControlSideRoutes;
   maxPasses?: number;
   exact?: boolean;
   controlIds?: Set<string>;
@@ -764,9 +827,9 @@ export const optimizeControlSides = (
   edges: GraphEdge[],
   positions: Map<string, { x: number; y: number }>,
   heights: Map<string, number>,
-  initialSides: Map<string, ControlSide>,
+  initialSides: Map<string, ControlConnection>,
   options: ControlSideOptimizationOptions,
-): Map<string, ControlSide> => {
+): Map<string, ControlConnection> => {
   const { score, route, maxPasses = 4, exact = false, controlIds } = options;
   const sides = new Map(initialSides);
   const controls = Object.values(line.nodes)
@@ -791,7 +854,7 @@ export const optimizeControlSides = (
       const incident = edges.filter(
         (edge) => edge.from === controlId || edge.to === controlId,
       );
-      if (incident.length < 2 || incident.length > CONTROL_SIDES.length) continue;
+      if (incident.length === 0 || incident.length > CONTROL_SIDES.length) continue;
       const controlCenter = centerOf(controlId);
       if (!controlCenter) continue;
       const endpoints = incident.map((edge) => {
@@ -844,8 +907,10 @@ export const optimizeControlSides = (
 
       const forbiddenSides = endpoints.flatMap((entry, index) => {
         if (line.nodes[entry.otherId]?.type !== 'control') return [];
-        const otherSide = sides.get(controlSideKey(entry.edge.id, entry.otherId));
-        return otherSide ? [{ index, side: otherSide }] : [];
+        const otherConnection = sides.get(controlSideKey(entry.edge.id, entry.otherId));
+        return otherConnection
+          ? [{ index, side: controlConnectionSide(otherConnection) }]
+          : [];
       });
       const allPermutations = controlSidePermutations(endpoints.length);
       const constrained = oppositeIndexes
@@ -867,37 +932,76 @@ export const optimizeControlSides = (
           : constrained.length > 0
             ? constrained
             : allPermutations;
-      const routes = exact ? undefined : route(sides);
-
-      const currentIncoming = oppositeIndexes
-        ? sides.get(endpoints[oppositeIndexes[0]].key)
-        : undefined;
-      const currentOutgoing = oppositeIndexes
-        ? sides.get(endpoints[oppositeIndexes[1]].key)
-        : undefined;
-      const currentAllowed =
-        (!oppositeIndexes ||
-          (currentIncoming !== undefined &&
-            currentOutgoing !== undefined &&
-            isOppositeSide(currentIncoming, currentOutgoing))) &&
-        forbiddenSides.every(
-          (forbidden) => sides.get(endpoints[forbidden.index].key) !== forbidden.side,
+      const isAllowed = (candidate: Map<string, ControlConnection>): boolean => {
+        if (oppositeIndexes) {
+          const incoming = candidate.get(endpoints[oppositeIndexes[0]].key);
+          const outgoing = candidate.get(endpoints[oppositeIndexes[1]].key);
+          if (
+            !incoming ||
+            !outgoing ||
+            !isOppositeSide(
+              controlConnectionSide(incoming),
+              controlConnectionSide(outgoing),
+            )
+          ) {
+            return false;
+          }
+        }
+        if (
+          !forbiddenSides.every(
+            (forbidden) =>
+              controlConnectionSide(candidate.get(endpoints[forbidden.index].key)!) !==
+              forbidden.side,
+          )
+        ) {
+          return false;
+        }
+        const anchors = endpoints.map((entry) =>
+          controlConnectionAnchor(candidate.get(entry.key)!),
         );
-      let bestCost = currentAllowed ? score(sides, incident, routes).cost : Infinity;
+        return new Set(anchors).size === anchors.length;
+      };
+      const candidateCost = (candidate: Map<string, ControlConnection>): number => {
+        if (!isAllowed(candidate)) return Infinity;
+        const candidateRoutes = exact ? undefined : route(candidate);
+        return score(candidate, incident, candidateRoutes).cost;
+      };
+
+      let bestCost = candidateCost(sides);
       let best: ControlSide[] | undefined;
       for (const permutation of candidates) {
         const candidate = new Map(sides);
         endpoints.forEach((entry, index) => {
           candidate.set(entry.key, permutation[index]);
         });
-        const candidateCost = score(candidate, incident, routes).cost;
-        if (candidateCost < bestCost - 1e-9) {
-          bestCost = candidateCost;
+        const cost = candidateCost(candidate);
+        if (cost < bestCost - 1e-9) {
+          bestCost = cost;
           best = permutation;
         }
       }
       if (best) {
         endpoints.forEach((entry, index) => sides.set(entry.key, best[index]));
+        changed = true;
+      }
+
+      let bestDiagonal:
+        | { endpointIndex: number; connection: ControlConnection }
+        | undefined;
+      bestCost = candidateCost(sides);
+      for (let endpointIndex = 0; endpointIndex < endpoints.length; endpointIndex += 1) {
+        for (const diagonal of DIAGONAL_CONTROL_CONNECTIONS) {
+          const candidate = new Map(sides);
+          candidate.set(endpoints[endpointIndex].key, diagonal.connection);
+          const cost = candidateCost(candidate);
+          if (cost < bestCost - 1e-9) {
+            bestCost = cost;
+            bestDiagonal = { endpointIndex, connection: diagonal.connection };
+          }
+        }
+      }
+      if (bestDiagonal) {
+        sides.set(endpoints[bestDiagonal.endpointIndex].key, bestDiagonal.connection);
         changed = true;
       }
     }

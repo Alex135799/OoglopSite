@@ -116,7 +116,27 @@ describe('checkpoint repository', () => {
       report: _report,
       ...legacyRest
     } = current;
-    const legacy = { ...legacyRest, schemaVersion: 1 };
+    const legacyBuilding = (id: string, typeId: string) => {
+      const flat = {
+        ...building(id, { typeId, modeled: true }),
+      } as Record<string, unknown>;
+      delete flat.kind;
+      delete flat.physical;
+      delete flat.modeling;
+      delete flat.power;
+      delete flat.recipe;
+      delete flat.fuel;
+      return flat;
+    };
+    const legacy = {
+      ...legacyRest,
+      schemaVersion: 1,
+      buildings: [
+        legacyBuilding('A', 'Build_ConstructorMk1_C'),
+        legacyBuilding('Miner', 'Build_MinerMk2_C'),
+        legacyBuilding('Generator', 'Build_GeneratorCoal_C'),
+      ],
+    };
     const database = await openDB(name, 2, {
       upgrade(db) {
         const checkpoints = db.createObjectStore('checkpoints', { keyPath: 'id' });
@@ -143,6 +163,12 @@ describe('checkpoint repository', () => {
     expect(checkpoints[0].model.transport.controls).toEqual([]);
     expect(checkpoints[0].model.powerNameplate).toMatchObject({ generation: 0 });
     expect(checkpoints[0].model.report.coverage.ratio).toBe(1);
+    expect(
+      checkpoints[0].model.buildings.find((entry) => entry.id === 'Miner')?.kind,
+    ).toBe('extractor');
+    expect(
+      checkpoints[0].model.buildings.find((entry) => entry.id === 'Generator')?.kind,
+    ).toBe('generator');
 
     const imported = await repo.importCheckpoint(JSON.stringify(legacy));
     expect(imported.model.schemaVersion).toBe(2);

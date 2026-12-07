@@ -32,12 +32,17 @@ import type {
 import { formatNumber } from '../format';
 import { productionBoostMultiplier } from '../domain/rateMath';
 import {
+  CONTROL_CONNECTIONS,
   assignControlSides,
+  controlConnectionAnchor,
+  controlConnectionSide,
+  controlHandleId,
   controlSideKey,
   layoutSupplyGraph,
   optimizeControlSides,
   portFraction,
   respaceColumns,
+  type ControlConnection,
   type ControlSide,
   type ControlSideRequest,
   type GraphEdge,
@@ -183,6 +188,27 @@ const BuildingNode = ({ data, selected }: NodeProps) => {
   );
 };
 
+const CONTROL_HANDLE_POSITIONS: Record<ControlSide, Position> = {
+  left: Position.Left,
+  right: Position.Right,
+  top: Position.Top,
+  bottom: Position.Bottom,
+};
+
+const controlHandleStyle = (connection: ControlConnection) => {
+  const style = { opacity: 0 };
+  if (controlConnectionSide(connection) === connection) return style;
+  const anchor = controlConnectionAnchor(connection);
+  return {
+    ...style,
+    left: anchor.includes('left') ? '25%' : '75%',
+    top: anchor.startsWith('top') ? '25%' : '75%',
+    right: 'auto',
+    bottom: 'auto',
+    transform: 'translate(-50%, -50%)',
+  };
+};
+
 const TransportNodeShape = ({ data, selected }: NodeProps) => {
   const transport = data as unknown as TransportNodeData;
   const modeColors = usePlannerColors();
@@ -231,14 +257,26 @@ const TransportNodeShape = ({ data, selected }: NodeProps) => {
       <Box component="span" sx={{ position: 'relative', color: modeColors.textPrimary }}>
         {transport.label}
       </Box>
-      <Handle type="target" position={Position.Left} id="in-left" isConnectable={false} />
-      <Handle type="source" position={Position.Left} id="out-left" isConnectable={false} />
-      <Handle type="target" position={Position.Right} id="in-right" isConnectable={false} />
-      <Handle type="source" position={Position.Right} id="out-right" isConnectable={false} />
-      <Handle type="target" position={Position.Top} id="in-top" isConnectable={false} />
-      <Handle type="source" position={Position.Top} id="out-top" isConnectable={false} />
-      <Handle type="target" position={Position.Bottom} id="in-bottom" isConnectable={false} />
-      <Handle type="source" position={Position.Bottom} id="out-bottom" isConnectable={false} />
+      {CONTROL_CONNECTIONS.map((connection) => (
+        <Handle
+          key={controlHandleId('in', connection)}
+          type="target"
+          position={CONTROL_HANDLE_POSITIONS[controlConnectionSide(connection)]}
+          id={controlHandleId('in', connection)}
+          isConnectable={false}
+          style={controlHandleStyle(connection)}
+        />
+      ))}
+      {CONTROL_CONNECTIONS.map((connection) => (
+        <Handle
+          key={controlHandleId('out', connection)}
+          type="source"
+          position={CONTROL_HANDLE_POSITIONS[controlConnectionSide(connection)]}
+          id={controlHandleId('out', connection)}
+          isConnectable={false}
+          style={controlHandleStyle(connection)}
+        />
+      ))}
     </Box>
   );
 };
@@ -1347,7 +1385,7 @@ export const LineGraph = ({
         string,
         { x: number; y: number; width: number; height: number }
       >,
-    ) => (sides: Map<string, ControlSide>) =>
+    ) => (sides: Map<string, ControlConnection>) =>
       routeEdges(
         line,
         visibleEdges,
@@ -1513,16 +1551,22 @@ export const LineGraph = ({
         sourceNode.outputs.some((port) => port.itemId === edge.itemId)
           ? `out-${edge.itemId}`
           : undefined;
-      const sourceSide = controlSides.get(controlSideKey(edge.id, edge.from)) ?? 'right';
-      const sourceHandle = sourceControl ? `out-${sourceSide}` : sourceOutputHandle;
+      const sourceConnection =
+        controlSides.get(controlSideKey(edge.id, edge.from)) ?? 'right';
+      const sourceHandle = sourceControl
+        ? controlHandleId('out', sourceConnection)
+        : sourceOutputHandle;
       const targetInputHandle =
         !targetControl &&
         targetNode?.type === 'transformer' &&
         targetNode.inputs.some((port) => port.itemId === edge.itemId)
           ? `in-${edge.itemId}`
           : undefined;
-      const targetSide = controlSides.get(controlSideKey(edge.id, edge.to)) ?? 'left';
-      const targetHandle = targetControl ? `in-${targetSide}` : targetInputHandle;
+      const targetConnection =
+        controlSides.get(controlSideKey(edge.id, edge.to)) ?? 'left';
+      const targetHandle = targetControl
+        ? controlHandleId('in', targetConnection)
+        : targetInputHandle;
       return {
         id: edge.id,
         source: edge.from,

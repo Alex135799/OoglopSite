@@ -60,6 +60,7 @@ export const detectCrossingPairs = (
     for (let right = left + 1; right < segments.length; right += 1) {
       const a = segments[left];
       const b = segments[right];
+      if (a.id === b.id) continue;
       const point = intersection(a.a, a.b, b.a, b.b);
       if (!point || nearEndpoint(point, a) || nearEndpoint(point, b)) continue;
       crossings.push({ a: a.id, b: b.id, x: point.x, y: point.y });

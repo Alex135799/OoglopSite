@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTROL_CORNER_BEND_PREFERENCE,
   countPathBends,
   createControlSideScorer,
   pathOverlapLength,
@@ -8,8 +9,10 @@ import {
 import {
   CONTROL_SIZE,
   NODE_WIDTH,
+  controlConnectionAnchor,
   controlSideKey,
   optimizeControlSides,
+  type ControlConnection,
   type ControlSide,
   type ControlSideScorer,
   type GraphEdge,
@@ -119,7 +122,7 @@ const sideMap = (entries: Array<[string, ControlSide]>): Map<string, ControlSide
   new Map(entries.map(([key, side]) => [key, side]));
 
 const stubScorer = (
-  score: (sides: Map<string, ControlSide>) => number,
+  score: (sides: Map<string, ControlConnection>) => number,
 ): ControlSideScorer => (sides) => ({
   cost: score(sides),
   bends: 0,
@@ -405,5 +408,110 @@ describe('control side bend scoring', () => {
     expect(optimized.get(in1)).toBe('top');
     expect(optimized.get(in2)).toBe('right');
     expect(optimized.get(outgoing)).toBe('left');
+  });
+
+  for (const connection of ['top-left-top', 'top-left-left'] as const) {
+    it(`selects the ${connection} approach when it scores best`, () => {
+      const nodes = {
+        C: control('C', 0, 0),
+        T: sink('T', 400, 200),
+      };
+      const edges = [graphEdge('edge', 'C', 'T')];
+      const geometry = geometryFor(nodes);
+      const key = controlSideKey('edge', 'C');
+      const optimized = optimizeControlSides(
+        line(nodes),
+        edges,
+        geometry.positions,
+        geometry.heights,
+        sideMap([[key, 'right']]),
+        {
+          score: stubScorer((sides) => sides.get(key) === connection ? 0 : 1),
+          route: () => new Map(),
+          maxPasses: 1,
+        },
+      );
+      expect(optimized.get(key)).toBe(connection);
+    });
+  }
+
+  it('does not assign two edges to different approaches at the same physical anchor', () => {
+    const nodes = {
+      C: control('C', 0, 0),
+      A: sink('A', 400, 0),
+      B: sink('B', 400, 200),
+    };
+    const edges = [graphEdge('a', 'C', 'A'), graphEdge('b', 'C', 'B')];
+    const geometry = geometryFor(nodes);
+    const a = controlSideKey('a', 'C');
+    const b = controlSideKey('b', 'C');
+    const optimized = optimizeControlSides(
+      line(nodes),
+      edges,
+      geometry.positions,
+      geometry.heights,
+      sideMap([[a, 'right'], [b, 'left']]),
+      {
+        score: stubScorer((sides) =>
+          [...sides.values()].filter((connection) => !connection.includes('-')).length,
+        ),
+        route: () => new Map(),
+      },
+    );
+    const connections = [optimized.get(a)!, optimized.get(b)!];
+    expect(connections.every((connection) => connection.includes('-'))).toBe(true);
+    expect(new Set(connections.map(controlConnectionAnchor)).size).toBe(2);
+  });
+
+  it('counts crossings between routed paths with diagonal control anchors', () => {
+    const nodes = {
+      S: control('S', 0, 0),
+      T: control('T', 0, 200),
+      A: sink('A', 400, 200),
+      B: sink('B', 400, 0),
+    };
+    const edges = [graphEdge('s-a', 'S', 'A'), graphEdge('t-b', 'T', 'B')];
+    const geometry = geometryFor(nodes);
+    const scorer = createControlSideScorer(
+      line(nodes),
+      edges,
+      geometry.positions,
+      geometry.heights,
+      geometry.unitOf,
+      geometry.unitBounds,
+    );
+    const score = scorer(new Map<string, ControlConnection>([
+      [controlSideKey('s-a', 'S'), 'bottom-right-right'],
+      [controlSideKey('t-b', 'T'), 'top-right-right'],
+    ]));
+    expect(score.crossings).toBeGreaterThan(0);
+  });
+
+  it('prefers a corner connection when the bend count ties', () => {
+    const nodes = {
+      C: control('C', 0, 0),
+      T: sink('T', -300, 0),
+    };
+    const edges = [graphEdge('edge', 'C', 'T')];
+    const geometry = geometryFor(nodes);
+    const scorer = createControlSideScorer(
+      line(nodes),
+      edges,
+      geometry.positions,
+      geometry.heights,
+      geometry.unitOf,
+      geometry.unitBounds,
+    );
+    const corner = scorer(
+      new Map<string, ControlConnection>([[controlSideKey('edge', 'C'), 'right']]),
+    );
+    const diagonal = scorer(
+      new Map<string, ControlConnection>([[controlSideKey('edge', 'C'), 'top-right-right']]),
+    );
+    expect(corner.bends).toBe(diagonal.bends);
+    expect(diagonal.weightedBends).toBeCloseTo(
+      corner.weightedBends + CONTROL_CORNER_BEND_PREFERENCE,
+    );
+    expect(diagonal.cost).toBeGreaterThan(corner.cost);
   });
 });

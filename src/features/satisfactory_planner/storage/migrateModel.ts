@@ -12,6 +12,7 @@ import type {
   SplitterNode,
   TransportRun,
 } from '../domain/types';
+import { gameData } from '../api/gameData';
 import { transportNetworkFromLegacy } from '../domain/transportNetwork';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -45,20 +46,29 @@ const emptyCounts = (): SaveCounts => ({
 
 const migrateBuilding = (value: unknown): Building => {
   const raw = isRecord(value) ? value : {};
+  const typeId = asString(raw.typeId, '');
   const inputs = asArray<ItemRate>(raw.inputs);
   const outputs = asArray<ItemRate>(raw.outputs);
   const clock = asNumber(raw.clock, 1);
   const boost = asNumber(raw.boost, 0);
   const shards = asNumber(raw.shards, 0);
   const rawKind = typeof raw.kind === 'string' ? raw.kind : undefined;
+  const knownKind = gameData.generators[typeId]
+    ? 'generator'
+    : gameData.extractors[typeId]
+      ? 'extractor'
+      : gameData.machines[typeId]
+        ? 'machine'
+        : undefined;
   const kind =
-    rawKind === 'machine' || rawKind === 'generator' || rawKind === 'extractor' || rawKind === 'unmodeled'
+    knownKind ??
+    (rawKind === 'machine' || rawKind === 'generator' || rawKind === 'extractor' || rawKind === 'unmodeled'
       ? rawKind
       : asNumber(raw.powerGeneration) > 0 || raw.selectedFuel || raw.fuelBuffer
         ? 'generator'
         : raw.modeled
           ? 'machine'
-          : 'unmodeled';
+          : 'unmodeled');
   const recipe = {
     ...(typeof raw.recipeId === 'string' ? { recipeId: raw.recipeId } : {}),
     ...(typeof raw.recipeName === 'string' ? { recipeName: raw.recipeName } : {}),
@@ -77,7 +87,7 @@ const migrateBuilding = (value: unknown): Building => {
   const migrated = {
     ...raw,
     id: asString(raw.id, ''),
-    typeId: asString(raw.typeId, ''),
+    typeId,
     displayName: asString(raw.displayName, asString(raw.typeId, 'Building')),
     kind,
     physical: {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { gameData } from '../api/gameData';
 import { buildSupplyLineModel } from '../domain/buildSupplyLineModel';
 import {
@@ -10,8 +10,10 @@ import {
   SLOT_PITCH,
   assignControlSides,
   controlSideKey,
+  type ControlConnection,
   layoutSupplyGraph,
   optimizeControlSides,
+  sideAnchor,
   type GraphEdge,
 } from '../components/lineGraphLayout';
 import type {
@@ -102,6 +104,21 @@ describe('control side assignment', () => {
       },
     ]);
     expect(sides.get('a')).toBe('bottom');
+  });
+
+  it('places both approach variants at each side midpoint', () => {
+    const cases = [
+      { connections: ['top-left-top', 'top-left-left'], expected: { x: 89, y: 89 } },
+      { connections: ['top-right-top', 'top-right-right'], expected: { x: 111, y: 89 } },
+      { connections: ['bottom-right-right', 'bottom-right-bottom'], expected: { x: 111, y: 111 } },
+      { connections: ['bottom-left-bottom', 'bottom-left-left'], expected: { x: 89, y: 111 } },
+    ] as const;
+    for (const { connections, expected } of cases) {
+      for (const connection of connections) {
+        expect(sideAnchor({ x: 100, y: 100 }, connection)).toEqual(expected);
+      }
+    }
+    expect(sideAnchor({ x: 100, y: 100 }, 'left')).toEqual({ x: 78, y: 100 });
   });
 });
 
@@ -269,6 +286,17 @@ describe('control side assignment', () => {
         ] as const;
       }),
     );
+    const route = vi.fn((sides: Map<string, ControlConnection>) =>
+      routeEdges(
+        splitLine,
+        edges,
+        positions,
+        heights,
+        sides,
+        unitOf,
+        unitBounds,
+      ).routes,
+    );
     const optimized = optimizeControlSides(
       splitLine,
       edges,
@@ -284,22 +312,14 @@ describe('control side assignment', () => {
           unitOf,
           unitBounds,
         ),
-        route: (sides) =>
-          routeEdges(
-            splitLine,
-            edges,
-            positions,
-            heights,
-            sides,
-            unitOf,
-            unitBounds,
-          ).routes,
+        route,
       },
     );
+    expect(route.mock.calls.length).toBeGreaterThan(1);
     expect(optimized.get(controlSideKey('e1', 'M'))).toBe('top');
     expect(optimized.get(controlSideKey('e2', 'M'))).toBe('left');
     expect(optimized.get(controlSideKey('e3', 'M'))).toBe('bottom');
-    expect(optimized.get(controlSideKey('e4', 'M'))).toBe('right');
+    expect(optimized.get(controlSideKey('e4', 'M'))).toBe('bottom-left-bottom');
   });
 
 describe('machine-attached control layout', () => {

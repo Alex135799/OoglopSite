@@ -1,12 +1,14 @@
 import type {
   GraphEdge,
   ColumnGapDemand,
+  ControlConnection,
   ControlSide,
 } from './lineGraphLayout';
 import {
   CONTROL_SIZE,
   NODE_HEIGHT,
   NODE_WIDTH,
+  controlConnectionSide,
   controlSideKey,
   portFraction,
   sideAnchor,
@@ -75,20 +77,21 @@ export const anchorFor = (
   role: 'from' | 'to',
   positions: Map<string, { x: number; y: number }>,
   heights: Map<string, number>,
-  sides: Map<string, ControlSide>,
+  sides: Map<string, ControlConnection>,
 ): Anchor | undefined => {
   const node = line.nodes[nodeId];
   const position = positions.get(nodeId);
   if (!node || !position) return undefined;
   const size = nodeSize(node, heights.get(nodeId));
   if (node.type === 'control') {
-    const side =
+    const connection =
       sides.get(controlSideKey(edge.id, nodeId)) ??
       (role === 'from' ? 'right' : 'left');
+    const side = controlConnectionSide(connection);
     return {
       ...sideAnchor(
         { x: position.x + size.width / 2, y: position.y + size.height / 2 },
-        side,
+        connection,
       ),
       side,
       vertical: side === 'top' || side === 'bottom',
@@ -147,7 +150,7 @@ export const routeEdges = (
   edges: GraphEdge[],
   positions: Map<string, { x: number; y: number }>,
   heights: Map<string, number>,
-  sides: Map<string, ControlSide>,
+  sides: Map<string, ControlConnection>,
   unitOf: Map<string, string>,
   unitBounds: Map<string, { x: number; y: number; width: number; height: number }>,
 ): RoutingResult => {

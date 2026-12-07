@@ -17,4 +17,12 @@ describe('tier crossings', () => {
     ]);
     expect(crossings).toEqual([]);
   });
+
+  it('does not count intersections between segments of the same routed edge', () => {
+    const crossings = detectCrossingPairs([
+      { id: 'a', a: { x: 0, y: 0 }, b: { x: 10, y: 10 } },
+      { id: 'a', a: { x: 0, y: 10 }, b: { x: 10, y: 0 } },
+    ]);
+    expect(crossings).toEqual([]);
+  });
 });

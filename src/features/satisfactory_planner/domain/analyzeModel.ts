@@ -218,30 +218,53 @@ export const analyzeModel = (
     )[0]?.[0];
   };
 
-  const transportLine = new Map<string, string>();
-  const transportById = new Map(
-    transport.nodes.map((node) => [node.id, node]),
-  );
+  const adjacency = new Map<string, Set<string>>();
+  const transportIds = new Set<string>();
+  const link = (a: string, b: string) => {
+    const aLinks = adjacency.get(a) ?? new Set<string>();
+    aLinks.add(b);
+    adjacency.set(a, aLinks);
+    const bLinks = adjacency.get(b) ?? new Set<string>();
+    bLinks.add(a);
+    adjacency.set(b, bLinks);
+    transportIds.add(a);
+    transportIds.add(b);
+  };
+  for (const node of transport.nodes) {
+    transportIds.add(node.id);
+    for (const other of [...node.inputs, ...node.outputs]) link(node.id, other);
+  }
+  for (const run of transport.runs) link(run.fromNodeId, run.toNodeId);
+
+  const componentLine = new Map<string, string | undefined>();
+  const visited = new Set<string>();
+  for (const start of transportIds) {
+    if (visited.has(start)) continue;
+    const members: string[] = [];
+    const stack = [start];
+    visited.add(start);
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      members.push(id);
+      for (const next of adjacency.get(id) ?? []) {
+        if (visited.has(next)) continue;
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+    const lineId = chooseLine(members);
+    for (const member of members) componentLine.set(member, lineId);
+  }
+
   for (const transportNode of transport.nodes) {
-    const transport = transportNode;
-    const lineId = chooseLine([...transport.inputs, ...transport.outputs]);
+    const lineId = componentLine.get(transportNode.id);
     if (!lineId) continue;
-    transportLine.set(transport.id, lineId);
-    ensure(lineId).transportNodes.push(transport);
+    ensure(lineId).transportNodes.push(transportNode);
   }
   for (const run of transport.runs) {
     const lineId =
-      chooseLine([run.fromNodeId, run.toNodeId]) ??
-      transportLine.get(run.fromNodeId) ??
-      transportLine.get(run.toNodeId);
+      componentLine.get(run.fromNodeId) ?? componentLine.get(run.toNodeId);
     if (!lineId) continue;
-    for (const id of [run.fromNodeId, run.toNodeId]) {
-      if (transportLine.has(id)) continue;
-      const transport = transportById.get(id);
-      if (!transport) continue;
-      transportLine.set(id, lineId);
-      ensure(lineId).transportNodes.push(transport);
-    }
     ensure(lineId).transportRuns.push(run);
   }
 
