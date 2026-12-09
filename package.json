@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "build:game-data": "node scripts/build-game-data.mjs"
+    "build:game-data": "node scripts/build-game-data.mjs",
+    "sync:characters": "node scripts/sync-st-cards.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.3",

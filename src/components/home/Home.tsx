@@ -84,6 +84,44 @@ export const Home = ({ underConstruction: showBanner = true }: HomeProps) => {
               </Box>
             </Box>
           </Box>
+          <Box sx={{ gridColumn: '1 / -1' }}>
+            <Box
+              className="planner-tile"
+              sx={{
+                background:
+                  'linear-gradient(120deg, #1c1f26 0%, #2a2440 52%, #4b2f5c 100%)',
+              }}
+            >
+              <Box className="planner-tile-content">
+                <Typography
+                  variant="h3"
+                  component="h3"
+                  sx={{
+                    mb: 2,
+                    fontSize: { xs: '1.8rem', md: '2.3rem', lg: '2.8rem' },
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  Character Chat
+                </Typography>
+                <p>
+                  Talk to the SillyTavern characters from the media server. Switch between
+                  them, keep separate conversations, or put a few in a group chat. Works on
+                  your phone, and generated pictures appear inline.
+                </p>
+                <Button
+                  component={Link}
+                  to="/chat"
+                  variant="contained"
+                  color="warning"
+                  className="planner-tile-link"
+                >
+                  Open chat
+                </Button>
+              </Box>
+            </Box>
+          </Box>
         </Box>
       </Container>
     </Box>

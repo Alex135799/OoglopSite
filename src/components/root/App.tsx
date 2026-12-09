@@ -16,10 +16,17 @@ const PlannerLayout = lazy(() =>
 const PlannerPage = lazy(() =>
   import('../../features/satisfactory_planner/PlannerPage').then((module) => ({ default: module.PlannerPage })),
 );
+const ChatLayout = lazy(() =>
+  import('../../features/character_chat/ChatLayout').then((module) => ({ default: module.ChatLayout })),
+);
+const ChatPage = lazy(() =>
+  import('../../features/character_chat/ChatPage').then((module) => ({ default: module.ChatPage })),
+);
 
 const AppContent = () => {
   const location = useLocation();
-  const isFeaturePage = location.pathname.startsWith('/planner');
+  const isFeaturePage =
+    location.pathname.startsWith('/planner') || location.pathname.startsWith('/chat');
 
   return (
     <div className="App">
@@ -40,6 +47,22 @@ const AppContent = () => {
                 <PlannerLayout>
                   <PlannerPage />
                 </PlannerLayout>
+              </Suspense>
+            }
+          />
+          <Route
+            path="/chat"
+            element={
+              <Suspense
+                fallback={
+                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+                    <CircularProgress aria-label="Loading chat" />
+                  </Box>
+                }
+              >
+                <ChatLayout>
+                  <ChatPage />
+                </ChatLayout>
               </Suspense>
             }
           />
