@@ -1,5 +1,8 @@
 {
   "terminal.integrated.env.linux": {
     "PATH": "${env:HOME}/.local/bin:${env:PATH}"
-  }
+  },
+  "python.analysis.extraPaths": ["backend/features/music_learning"],
+  "python.analysis.typeCheckingMode": "basic",
+  "python.venvPath": "${workspaceFolder}/backend"
 }

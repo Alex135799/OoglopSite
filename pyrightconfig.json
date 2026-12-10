@@ -1,0 +1,10 @@
+{
+  "include": ["backend/features/music_learning"],
+  "exclude": ["**/__pycache__"],
+  "venvPath": "backend",
+  "venv": ".venv",
+  "pythonVersion": "3.13",
+  "typeCheckingMode": "basic",
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false
+}

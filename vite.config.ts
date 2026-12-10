@@ -1,8 +1,12 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { alphaTab } from '@coderline/alphatab-vite';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), alphaTab()],
+  build: {
+    chunkSizeWarningLimit: 1500,
+  },
   server: {
     host: '::',
   },

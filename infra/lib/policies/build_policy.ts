@@ -21,6 +21,30 @@ export default function(s3Arn : string) {
         {
           effect: iam.Effect.ALLOW,
           actions: [
+            "ssm:GetParameter",
+            "ssm:GetParameters"
+          ],
+          resources: [
+            "arn:aws:ssm:*:*:parameter/ooglop/*"
+          ],
+        }
+      ),
+      new iam.PolicyStatement(
+        {
+          effect: iam.Effect.ALLOW,
+          actions: [
+            "cloudfront:CreateInvalidation",
+            "cloudfront:GetInvalidation"
+          ],
+          resources: [
+            "*"
+          ],
+        }
+      ),
+      new iam.PolicyStatement(
+        {
+          effect: iam.Effect.ALLOW,
+          actions: [
             "s3:List*",
             "s3:Get*",
             "s3:Put*",

@@ -27,5 +27,6 @@
     "src",
     "tst",
     "vite.config.ts"
-  ]
+  ],
+  "exclude": ["infra", "backend", "dist", "coverage", "node_modules"]
 }

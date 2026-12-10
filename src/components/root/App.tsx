@@ -16,10 +16,14 @@ const PlannerLayout = lazy(() =>
 const PlannerPage = lazy(() =>
   import('../../features/satisfactory_planner/PlannerPage').then((module) => ({ default: module.PlannerPage })),
 );
+const MusicPage = lazy(() =>
+  import('../../features/music_learning/MusicPage').then((module) => ({ default: module.MusicPage })),
+);
 
 const AppContent = () => {
   const location = useLocation();
-  const isFeaturePage = location.pathname.startsWith('/planner');
+  const isFeaturePage =
+    location.pathname.startsWith('/planner') || location.pathname.startsWith('/music');
 
   return (
     <div className="App">
@@ -40,6 +44,20 @@ const AppContent = () => {
                 <PlannerLayout>
                   <PlannerPage />
                 </PlannerLayout>
+              </Suspense>
+            }
+          />
+          <Route
+            path="/music/*"
+            element={
+              <Suspense
+                fallback={
+                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+                    <CircularProgress aria-label="Loading music practice" />
+                  </Box>
+                }
+              >
+                <MusicPage />
               </Suspense>
             }
           />

@@ -84,6 +84,43 @@ export const Home = ({ underConstruction: showBanner = true }: HomeProps) => {
               </Box>
             </Box>
           </Box>
+          <Box>
+            <Box
+              className="planner-tile"
+              sx={{
+                background:
+                  'linear-gradient(120deg, #10261f 0%, #1f4a38 52%, #3f7a5c 100%)',
+              }}
+            >
+              <Box className="planner-tile-content">
+                <Typography
+                  variant="h3"
+                  component="h3"
+                  sx={{
+                    mb: 2,
+                    fontSize: { xs: '1.8rem', md: '2.3rem', lg: '2.8rem' },
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  Music Practice
+                </Typography>
+                <p>
+                  Import Guitar Pro or MusicXML scores, hear the reference playback, and
+                  practise with live pitch feedback. Your takes become progress stats.
+                </p>
+                <Button
+                  component={Link}
+                  to="/music"
+                  variant="contained"
+                  color="warning"
+                  className="planner-tile-link"
+                >
+                  Open music practice
+                </Button>
+              </Box>
+            </Box>
+          </Box>
         </Box>
       </Container>
     </Box>
