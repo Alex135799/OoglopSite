@@ -8,14 +8,16 @@ import getOoglopSiteBuildSpec from './build_spec/ooglop_site_build_spec';
 const sourceOutput = new pipe.Artifact();
 const buildOutput = new pipe.Artifact();
 
-const sourceAction = new act.GitHubSourceAction({
-  actionName: "SourceAction",
-  owner: "Alex135799",
-  repo: "OoglopSite",
-  oauthToken: cdk.SecretValue.secretsManager('ooglopcid-github-token'),
-  output: sourceOutput,
-  branch: "main",
-});
+const getSourceAction = function(connectionArn : string) {
+  return new act.CodeStarConnectionsSourceAction({
+    actionName: "SourceAction",
+    connectionArn,
+    owner: "Alex135799",
+    repo: "OoglopSite",
+    output: sourceOutput,
+    branch: "main",
+  });
+}
 
 const getBuildAction = function(scope : cdk.Stack, roleIn : iam.IRole, rootS3BucketName : string) {
   return new act.CodeBuildAction({
@@ -46,6 +48,6 @@ const getBuildAction = function(scope : cdk.Stack, roleIn : iam.IRole, rootS3Buc
 
 
 export default {
-  "sourceAction": sourceAction,
+  "getSourceAction": getSourceAction,
   "getBuildAction": getBuildAction
 }

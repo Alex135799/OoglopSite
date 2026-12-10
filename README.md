@@ -104,6 +104,55 @@ Documented coverage exceptions:
 - A few UI-only branches (drag-leave flicker, download fallbacks, graph node-cap message) are
   covered manually or by the production build rather than by every RTL path.
 
+## Music Practice
+
+The home page's Music Practice tile opens `/music`, a Cognito-protected feature for importing
+Guitar Pro/MusicXML/CapXML scores, viewing tab and standard notation with chords, playing a
+reference track, and practising with a microphone.
+
+- **Routes:** `/music` library and folders, `/music/songs/:songId`, `/music/songs/:songId/practice`,
+  `/music/performances/:performanceId`, `/music/stats`. The sign-in page is `/music/signin`.
+- **Auth:** Cognito user pool with self-sign-up disabled. Create the owner account after deploying:
+  `aws cognito-idp admin-create-user --user-pool-id <pool> --username <email> --user-attributes Name=email,Value=<email> Name=email_verified,Value=true --message-action SUPPRESS`
+  then set the password with `admin-set-user-password --permanent`.
+- **Backend:** `OoglopMusicBackend` creates five on-demand DynamoDB tables (folders, songs,
+  performances, performance note chunks, stats), a private uploads bucket, Python Lambdas in
+  `backend/features/music_learning/`, and an HTTP API with a Cognito JWT authorizer. The browser
+  parses the uploaded score with alphaTab and submits the derived timeline to
+  `POST /songs/{songId}/score`. Note-level results are written with the performance summary in one
+  transaction; the Python stream aggregator updates derived statistics.
+- **Hosting:** HTTPS is required for microphone access. The domain, bucket, and distribution are
+  configured in `infra/lib/site/site_config.ts`.
+  - `OoglopSiteHosting` owns the managed hosted zone (`Z03920312PAB227ZLMUHW`), apex/`www` DNS
+    records, and SSM parameters.
+  - `OoglopSiteCodePipeline` owns the pipeline, CodeBuild project, buckets, roles, ACM certificate,
+    CloudFront distribution, and the `ooglop-github` CodeConnection.
+  Deploy with:
+  ```bash
+  npx cdk deploy OoglopSiteCodePipeline --profile admin
+  npx cdk deploy OoglopSiteHosting --profile admin
+  ```
+  After the first pipeline deploy, authorize the `ooglop-github` connection once under
+  CodePipeline → Settings → Connections. The legacy hosted zone has been removed; the registered
+  domain uses the managed zone's nameservers.
+- **Local config:** copy `.env.example` to `.env.local` and fill in the Cognito pool/client IDs and
+  API URL from the `OoglopMusicBackend` outputs or SSM (`/ooglop/music/*`). The pipeline fetches the
+  same parameters and writes the `VITE_*` values at build time.
+- **Input/grading:** microphone or USB audio interface via `getUserMedia`; monophonic single-note
+  beats are graded (exact MIDI pitch, selectable timing window). Chord beats, bends, slides,
+  vibrato, harmonics, and other effects are displayed but not graded. PDF/photo OMR, Web MIDI, and
+  polyphonic chord scoring are out of scope.
+- **Player scope:** reference playback, tempo control, notation/tab/both, zoom, chord diagrams,
+  progression highlighting, microphone tuner, latency calibration, per-note hit/miss overlay, and
+  performance saving. Section looping, wait-for-note mode, count-in, and metronome are follow-ups.
+- **Tests:** `npm test` covers the matcher, folders, summaries, stats, note segmentation, the
+  client-side score parser, and the existing site. `npm --prefix infra test` covers the synthesized
+  Python-Lambda CDK stack, and `python3 -m unittest discover -s tests -v` from
+  `backend/features/music_learning/` covers the Python folder/time helpers. For Pylance/pyright,
+  create the backend venv and install `boto3`:
+  `python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt`,
+  then run `npx pyright -p pyrightconfig.json`.
+
 ## Testing in VS Code
 
 - **Run the site:** `Terminal -> Run Task -> vite: dev`, then open [http://localhost:5173](http://localhost:5173). On Remote-SSH, accept the forwarded port prompt.
